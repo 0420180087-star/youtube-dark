@@ -24,7 +24,7 @@ import { renderVideoHeadless } from './renderService';
 import { uploadVideoToYouTube } from './youtubeService';
 import { buildSlotVisualPrompt, collectPexelsIds, getSegmentVisualPrompts } from './visualSceneService';
 import { resolveVisualSlots, VisualSlotSpec } from './visualsPipeline';
-import { buildSegmentStarts } from './videoCraft';
+import { buildSegmentStarts, normalizeNarrationSpeed } from './videoCraft';
 
 export interface PipelineCallbacks {
   onStepStart: (step: AutoPilotStep, message: string) => void;
@@ -168,9 +168,7 @@ function createSilence(ctx: AudioContext, durationSeconds: number): AudioBuffer 
 
 /** Velocidade de narração válida: 1.0x a 1.4x, padrão 1.15x. */
 export function clampNarrationSpeed(value?: number): number {
-  const n = Number(value);
-  if (!isFinite(n) || n <= 0) return 1.15;
-  return Math.max(1, Math.min(1.4, n));
+  return normalizeNarrationSpeed(value);
 }
 
 export async function stepGenerateVoice(
@@ -181,8 +179,8 @@ export async function stepGenerateVoice(
 ) {
   callbacks.onStepStart('voice', 'Sintetizando narração...');
   const audioBuffers: AudioBuffer[] = [];
-  const timestamps = [0];
   let totalDur = 0;
+  const spokenDurations: number[] = [];
   const ctx = new AudioContext({ sampleRate: 24000 });
 
   // Natural pause between segments (0.4s = realistic breath/transition)
@@ -230,6 +228,7 @@ export async function stepGenerateVoice(
       }
 
       audioBuffers.push(ab);
+      spokenDurations.push(ab.duration);
       totalDur += ab.duration;
 
       if (i < script.segments.length - 1) {
@@ -242,7 +241,6 @@ export async function stepGenerateVoice(
     const merged = mergeAudioBuffers(audioBuffers, ctx);
     const speed = clampNarrationSpeed(project.narrationSpeed);
     let finalAudio = merged;
-    const spokenDurations = script.segments.map((_, index) => audioBuffers[index * 2]?.duration || audioBuffers[index]?.duration || 0);
     let finalSpokenDurations = spokenDurations;
     let finalTimestamps = buildSegmentStarts(spokenDurations, SEGMENT_PAUSE);
     let finalTotal = totalDur;

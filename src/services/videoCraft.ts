@@ -10,6 +10,15 @@ const PRONUNCIATION_HINTS = [
 export const getConversationalScriptGuidance = (language = 'the requested language'): string =>
   `EDITORIAL VOICE — write for spoken delivery in ${language}: open with a specific, intriguing question or tension; address the viewer naturally; explain ideas through concrete examples and clear cause-and-effect; use varied sentence lengths and purposeful transitions; avoid textbook openings, generic summaries, repeated rhetorical filler, and unsupported claims. Do not invent personal experiences or speak as the channel owner unless the supplied context explicitly provides those experiences. End with a meaningful takeaway, not a generic recap.`;
 
+export const getScriptVisualGuidance = (): string =>
+  'VISUALS: For every segment, provide concrete, searchable visualDescriptions tied to the exact people, objects, places, era, and action being discussed. For historical and philosophical topics, request period-appropriate portraits, engravings, manuscripts, maps, books, or architecture; do not suggest unrelated modern homes, resorts, offices, or generic luxury footage. Prefer a different visual subject for each beat.';
+
+export const normalizeNarrationSpeed = (value?: number): number => {
+  const speed = Number(value);
+  if (!Number.isFinite(speed) || speed <= 0) return 1.15;
+  return Math.max(1, Math.min(1.4, speed));
+};
+
 export const getNarrationDeliveryNotes = (text: string, language = ''): string => {
   const notes = [
     'DELIVERY: Sound like a thoughtful human storyteller, not a page being read. Vary pace naturally, breathe at paragraph boundaries, pause briefly after important questions, and give key ideas gentle emphasis without overacting.',
@@ -57,6 +66,41 @@ export const buildVideoCaptionCues = (
   starts: number[],
   spokenDurations: number[],
 ): WordCaptionCue[] => buildWordCaptionCues(segments, starts, spokenDurations);
+
+export const estimateSpeechDurationsFromTimeline = (
+  segments: Pick<ScriptSegment, 'narratorText'>[],
+  starts: number[] | undefined,
+  totalDuration: number,
+  pauseSeconds = 0.4,
+): number[] => {
+  if (!segments.length || !Number.isFinite(totalDuration) || totalDuration <= 0) return [];
+  if (starts?.length === segments.length) {
+    return segments.map((_, index) => {
+      const start = Math.max(0, Number(starts[index]) || 0);
+      const end = index + 1 < segments.length ? Number(starts[index + 1]) : totalDuration;
+      const duration = Math.max(0, end - start - (index + 1 < segments.length ? pauseSeconds : 0));
+      return duration;
+    });
+  }
+  const weights = segments.map((segment) => Math.max(1, (segment.narratorText || '').trim().split(/\s+/).filter(Boolean).length));
+  const speechDuration = Math.max(0, totalDuration - pauseSeconds * Math.max(0, segments.length - 1));
+  const totalWords = weights.reduce((sum, weight) => sum + weight, 0);
+  return weights.map((weight) => totalWords > 0 ? speechDuration * weight / totalWords : 0);
+};
+
+export const getVideoCaptionCues = (
+  segments: Pick<ScriptSegment, 'narratorText'>[],
+  starts: number[] | undefined,
+  spokenDurations: number[] | undefined,
+  totalDuration: number,
+  pauseSeconds = 0.4,
+): WordCaptionCue[] => {
+  const durations = spokenDurations?.length === segments.length
+    ? spokenDurations
+    : estimateSpeechDurationsFromTimeline(segments, starts, totalDuration, pauseSeconds);
+  const safeStarts = starts?.length === segments.length ? starts : buildSegmentStarts(durations, pauseSeconds);
+  return buildVideoCaptionCues(segments, safeStarts, durations);
+};
 
 /** Estimate word-level timing within each measured spoken segment. */
 export const buildWordCaptionCues = (

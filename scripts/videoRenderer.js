@@ -14,10 +14,8 @@ import { spawn } from 'child_process';
 
 const streamPipeline = promisify(pipeline);
 
-// Cada transição (xfade) faz dois clipes se sobreporem por este tempo, ENCURTANDO a linha do
-// tempo. Para o vídeo final durar exatamente o planejado, cada clipe (menos o último) é
-// renderizado CROSSFADE_SECONDS mais longo (ver renderedDuration em renderVideo).
-export const CROSSFADE_SECONDS = 0.4;
+// Hard cuts preserve the narration's rhythm and avoid a repeated, slow dissolve feel.
+export const CROSSFADE_SECONDS = 0;
 
 // Folga depois da última palavra da narração: o vídeo SEMPRE dura pelo menos
 // (narração + folga), e o `-shortest` do mix encerra no fim do áudio.
@@ -103,23 +101,26 @@ function getVideoDuration(filePath) {
 }
 
 // ─── Convert image to video clip with Ken Burns effect ────────────────────────
-function imageToVideoClip(imagePath, outputPath, duration, effect = 'zoom-in') {
+function imageToVideoClip(imagePath, outputPath, duration, effect = 'zoom-in', width = 1920, height = 1080, visualStyle = 'cinematic') {
   return new Promise((resolve, reject) => {
     // Ken Burns zoom/pan filters. fps=30 makes zoompan generate frames at
     // exactly the output rate (see -r 30 below) — without it, zoompan
     // defaults to an internal 25fps and FFmpeg has to convert 25→30fps for
     // the final encode, which duplicates frames unevenly and reads as
     // judder in the zoom/pan motion.
-    const filters = {
-      'zoom-in':      "scale=8000:-2,zoompan=z='min(zoom+0.0015,1.5)':d=FRAMES:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1920x1080:fps=30,scale=1920:1080",
-      'zoom-out':     "scale=8000:-2,zoompan=z='if(lte(zoom,1.0),1.5,max(1.001,zoom-0.0015))':d=FRAMES:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1920x1080:fps=30,scale=1920:1080",
-      'pan-right':    "scale=8000:-2,zoompan=z=1.3:x='min(x+1,iw-iw/zoom)':y='ih/2-(ih/zoom/2)':d=FRAMES:s=1920x1080:fps=30,scale=1920:1080",
-      'pan-left':     "scale=8000:-2,zoompan=z=1.3:x='max(x-1,0)':y='ih/2-(ih/zoom/2)':d=FRAMES:s=1920x1080:fps=30,scale=1920:1080",
-      'zoom-in-fast': "scale=8000:-2,zoompan=z='min(zoom+0.003,1.8)':d=FRAMES:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1920x1080:fps=30,scale=1920:1080",
+    const frames = Math.ceil(duration * 30);
+    const sourceScale = Math.max(width, height) * 4;
+    const motionFilters = {
+      'zoom-in':      `scale=${sourceScale}:-2,zoompan=z='min(zoom+0.0015,1.5)':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${width}x${height}:fps=30`,
+      'zoom-out':     `scale=${sourceScale}:-2,zoompan=z='if(lte(zoom,1.0),1.5,max(1.001,zoom-0.0015))':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${width}x${height}:fps=30`,
+      'pan-right':    `scale=${sourceScale}:-2,zoompan=z=1.3:x='min(x+1,iw-iw/zoom)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=30`,
+      'pan-left':     `scale=${sourceScale}:-2,zoompan=z=1.3:x='max(x-1,0)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=30`,
+      'zoom-in-fast': `scale=${sourceScale}:-2,zoompan=z='min(zoom+0.003,1.8)':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${width}x${height}:fps=30`,
     };
-
-    const frames = Math.ceil(duration * 30); // matches fps=30 above and -r 30 below — no implicit rate conversion
-    const filterStr = (filters[effect] || filters['zoom-in']).replace(/FRAMES/g, frames);
+    const grade = visualStyle === 'vintage'
+      ? 'eq=saturation=0.82:contrast=1.06, colorbalance=rs=0.04:gs=0.01:bs=-0.03,noise=alls=2:allf=t+u,vignette=PI/5'
+      : 'eq=saturation=1.08:contrast=1.04:brightness=-0.01,vignette=PI/5';
+    const filterStr = `${motionFilters[effect] || motionFilters['zoom-in']},scale=${width}:${height},${grade}`;
 
     ffmpeg()
       .input(imagePath)
@@ -142,7 +143,7 @@ function imageToVideoClip(imagePath, outputPath, duration, effect = 'zoom-in') {
 }
 
 // ─── Trim a video to exact duration, keeping full video motion ───────────────
-function trimVideo(inputPath, outputPath, duration) {
+function trimVideo(inputPath, outputPath, duration, width = 1920, height = 1080, visualStyle = 'cinematic') {
   return new Promise((resolve, reject) => {
     ffmpeg()
       .input(inputPath)
@@ -154,7 +155,7 @@ function trimVideo(inputPath, outputPath, duration) {
         '-crf', '20',
         '-pix_fmt', 'yuv420p',
         '-r', '30',
-        '-vf', 'scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080',
+        '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},${visualStyle === 'vintage' ? 'eq=saturation=0.82:contrast=1.06,colorbalance=rs=0.04:gs=0.01:bs=-0.03,noise=alls=2:allf=t+u,' : 'eq=saturation=1.08:contrast=1.04:brightness=-0.01,'}vignette=PI/5`,
         '-an',
       ])
       .output(outputPath)
@@ -165,8 +166,9 @@ function trimVideo(inputPath, outputPath, duration) {
 }
 
 // ─── Concatenate clips with crossfade transitions ────────────────────────────
-export function concatenateWithCrossfade(clipPaths, outputPath, crossfadeDuration = 0.5, { minTotalDuration = 0 } = {}) {
+export function concatenateWithCrossfade(clipPaths, outputPath, crossfadeDuration = 0, { minTotalDuration = 0 } = {}) {
   return new Promise((resolve, reject) => {
+    if (crossfadeDuration <= 0) return simpleConcat(clipPaths, outputPath, { minTotalDuration }).then(resolve, reject);
     if (clipPaths.length === 1) {
       if (minTotalDuration > 0) {
         // Um clipe só: o simpleConcat reencoda e completa a duração se faltar.
@@ -331,8 +333,24 @@ function mixAudio(videoPath, voicePath, musicPath, outputPath, narrationSpeed = 
 }
 
 // ─── Main render function ─────────────────────────────────────────────────────
-export async function renderVideo({ visuals, segments, audioBase64, audioMimeType = 'audio/pcm', musicUrl, thumbnailBase64, narrationSpeed = 1, audioDurationSeconds = 0, tmpDir }) {
+async function burnSubtitles(videoPath, subtitlePath, outputPath) {
+  return new Promise((resolve, reject) => {
+    ffmpeg(videoPath)
+      .videoFilter(`subtitles=${subtitlePath}`)
+      .outputOptions(['-c:v', 'libx264', '-preset', 'fast', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', '30', '-an'])
+      .output(outputPath)
+      .on('end', resolve)
+      .on('error', reject)
+      .run();
+  });
+}
+
+export async function renderVideo({ visuals, segments, audioBase64, audioMimeType = 'audio/pcm', musicUrl, thumbnailBase64, narrationSpeed = 1, audioDurationSeconds = 0, subtitleScript = '', format = 'Landscape 16:9', width, height, visualStyle = 'cinematic', tmpDir }) {
   fs.mkdirSync(tmpDir, { recursive: true });
+  const isPortrait = String(format).includes('9:16');
+  const isSquare = String(format).includes('1:1');
+  const frameWidth = Number(width) || (isPortrait || isSquare ? 1080 : 1920);
+  const frameHeight = Number(height) || (isPortrait ? 1920 : 1080);
 
   // { index, path } for every scene that ended up with SOME real content
   // (its own, or borrowed from a neighbor). Sorted back into order at the end.
@@ -399,14 +417,14 @@ export async function renderVideo({ visuals, segments, audioBase64, audioMimeTyp
       if (isVideo) {
         // It's a Pexels video — trim to needed duration, keep natural motion
         console.log(`    ✅ Vídeo real detectado — trimando para ${duration.toFixed(1)}s`);
-        await trimVideo(rawPath, outPath, duration);
+        await trimVideo(rawPath, outPath, duration, frameWidth, frameHeight, visualStyle);
       } else {
         // It's an image — apply Ken Burns animation
         console.log(`    🖼️ Imagem detectada — aplicando Ken Burns`);
         // Rename to add extension so ffmpeg handles the real image type correctly
         const imgPath = rawPath + extensionForUrl(visual.url, '.jpg');
         fs.renameSync(rawPath, imgPath);
-        await imageToVideoClip(imgPath, outPath, duration, visual.effect || 'zoom-in');
+        await imageToVideoClip(imgPath, outPath, duration, visual.effect || 'zoom-in', frameWidth, frameHeight, visualStyle);
       }
 
       resolvedClips.push({ index: i, path: outPath });
@@ -523,8 +541,17 @@ export async function renderVideo({ visuals, segments, audioBase64, audioMimeTyp
   }
 
   // Mix audio over video
+  let finalVideoPath = concatPath;
+  if (subtitleScript && subtitleScript.includes('Dialogue:')) {
+    const subtitlePath = path.join(tmpDir, 'captions.ass');
+    const captionedPath = path.join(tmpDir, 'captioned.mp4');
+    fs.writeFileSync(subtitlePath, subtitleScript, 'utf8');
+    console.log('  💬 Gravando legendas palavra a palavra e diagramas no vídeo...');
+    await burnSubtitles(concatPath, subtitlePath, captionedPath);
+    finalVideoPath = captionedPath;
+  }
   const mixedPath = path.join(tmpDir, 'mixed.mp4');
-  await mixAudio(concatPath, voiceConvPath, musicPath, mixedPath, narrationSpeed);
+  await mixAudio(finalVideoPath, voiceConvPath, musicPath, mixedPath, narrationSpeed);
 
   console.log('  ✅ Renderização concluída!');
   return { videoPath: mixedPath, tmpDir };

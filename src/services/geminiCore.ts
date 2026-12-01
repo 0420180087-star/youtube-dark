@@ -9,7 +9,7 @@ import { ScriptData, GenerateScriptParams, VideoMetadata, ScriptSegment } from "
 import { decryptData } from "./securityService";
 import { getTextModel, getTtsModel, isModelUnavailableError, extractModelNameFromError, markModelUnavailable, setKeyProvider } from "./geminiModelResolver";
 import { buildIdeasPrompt } from "./ideaEngine";
-import { getConversationalScriptGuidance, getNarrationDeliveryNotes, normalizeConceptCards } from "./videoCraft";
+import { getConversationalScriptGuidance, getNarrationDeliveryNotes, getScriptVisualGuidance, normalizeConceptCards } from "./videoCraft";
 
 // =============================================
 // HELPERS
@@ -680,6 +680,7 @@ Channel Theme: "${params.channelTheme}". Target Tone: "${params.tone}".
 ${languagePrompt}
 ${toneInstruction}
 ${getConversationalScriptGuidance(params.language || 'the requested language')}
+${getScriptVisualGuidance()}
 
 TARGET: ${params.targetDuration}
 Total words needed: ${spec.minWords}–${spec.maxWords} words across ALL segments
@@ -731,8 +732,8 @@ conceptCards: zero to three concise on-screen diagrams. Each has segmentIndex, t
                               estimatedDuration: { type: Type.NUMBER }
                           }
                       }
-                  }
-                  ,conceptCards: {
+                  },
+                  conceptCards: {
                     type: Type.ARRAY,
                     items: {
                       type: Type.OBJECT,

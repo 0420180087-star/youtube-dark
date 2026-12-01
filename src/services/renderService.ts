@@ -1,5 +1,6 @@
 import { Video, VisualEffect } from "../types";
 import { decodeAudioData, isValidMusicPayload, generateDarkAmbience } from "./geminiService";
+import { getVideoCaptionCues, drawVideoOverlays } from './videoCraft';
 
 const easeInOutCubic = (x: number): number =>
   x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
@@ -35,6 +36,14 @@ const drawScanlines = (
   ctx.fillStyle = pattern;
   ctx.fillRect(0, 0, width, height);
   ctx.restore();
+};
+
+const drawVignette = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+  const gradient = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.28, width / 2, height / 2, Math.max(width, height) * 0.72);
+  gradient.addColorStop(0, 'rgba(0,0,0,0)');
+  gradient.addColorStop(1, 'rgba(0,0,0,0.28)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, height);
 };
 
 // ─── Ken Burns effect — images only ─────────────────────────────────────────
@@ -268,7 +277,8 @@ const drawScene = (
   progress: number,
   width: number,
   height: number,
-  alpha: number
+  alpha: number,
+  visualStyle: string = 'cinematic'
 ): boolean => {
   ctx.save();
   ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
@@ -288,7 +298,7 @@ const drawScene = (
     if (vid.readyState < 2) {
       if (scene.poster) {
         applyKenBurns(ctx, scene.effect, progress, width, height);
-        ctx.filter = "saturate(110%) contrast(1.03)";
+        ctx.filter = visualStyle === 'vintage' ? 'sepia(18%) saturate(88%) contrast(1.06)' : 'saturate(108%) contrast(1.04)';
         const pw = (scene.poster as HTMLImageElement).naturalWidth || width;
         const ph = (scene.poster as HTMLImageElement).naturalHeight || height;
         const ps = Math.max(width / pw, height / ph);
@@ -305,11 +315,11 @@ const drawScene = (
     // Videos play naturally — NO currentTime manipulation
     // This preserves natural video motion (the whole point of using Pexels videos)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.filter = "none";
+    ctx.filter = visualStyle === 'vintage' ? 'sepia(18%) saturate(88%) contrast(1.06)' : 'saturate(108%) contrast(1.04)';
   } else {
     // Images get Ken Burns + slight enhancement
     applyKenBurns(ctx, scene.effect, progress, width, height);
-    ctx.filter = "saturate(110%) contrast(1.03)";
+    ctx.filter = visualStyle === 'vintage' ? 'sepia(18%) saturate(88%) contrast(1.06)' : 'saturate(108%) contrast(1.04)';
   }
 
   const { w, h } = getDims(scene.element);
@@ -586,7 +596,12 @@ export const renderVideoHeadless = async (
   audioSrc.start(0);
 
   const wallStart = performance.now();
-  const CROSSFADE = 0.5; // seconds
+  const CROSSFADE = 0; // rhythmic hard cuts between scene changes
+  const captionCues = video.script?.segments?.length
+    ? getVideoCaptionCues(video.script.segments, video.segmentTimestamps, video.segmentAudioDurations, audioDuration)
+    : [];
+  const conceptCards = video.script?.conceptCards || [];
+  const visualStyle = video.visualPacing?.style || 'cinematic';
 
   // ── RENDER LOOP ────────────────────────────────────────────────────────────
   return new Promise((resolve, reject) => {
@@ -658,17 +673,17 @@ export const renderVideoHeadless = async (
           const prev = renderScenes[sceneIdx - 1];
           const prevTime = elapsed - prev.startTime;
           const prevProgress = Math.min(1, prevTime / prev.duration);
-          drawScene(ctx2d, prev, prevProgress, width, height, 1);
+          drawScene(ctx2d, prev, prevProgress, width, height, 1, visualStyle);
         }
 
         // Draw current scene. Never fade against the black canvas at the very
         // beginning/end — only fade when another scene exists underneath.
-        const fadeInAlpha = sceneIdx > 0 && sceneTime < CROSSFADE ? sceneTime / CROSSFADE : 1;
+        const fadeInAlpha = CROSSFADE > 0 && sceneIdx > 0 && sceneTime < CROSSFADE ? sceneTime / CROSSFADE : 1;
         const timeLeft = scene.duration - sceneTime;
-        const fadeOutAlpha = sceneIdx < renderScenes.length - 1 && timeLeft < CROSSFADE ? timeLeft / CROSSFADE : 1;
+        const fadeOutAlpha = CROSSFADE > 0 && sceneIdx < renderScenes.length - 1 && timeLeft < CROSSFADE ? timeLeft / CROSSFADE : 1;
         const alpha = Math.min(fadeInAlpha, fadeOutAlpha);
 
-        const drawn = drawScene(ctx2d, scene, sceneProgress, width, height, alpha);
+        const drawn = drawScene(ctx2d, scene, sceneProgress, width, height, alpha, visualStyle);
 
         // If video not ready and no poster fallback was available, try the
         // previous scene (or next, if we're at index 0) to avoid any black frame.
@@ -676,7 +691,7 @@ export const renderVideoHeadless = async (
           const fallback = sceneIdx > 0
             ? renderScenes[sceneIdx - 1]
             : renderScenes[Math.min(sceneIdx + 1, renderScenes.length - 1)];
-          if (fallback) drawScene(ctx2d, fallback, 1, width, height, 1);
+          if (fallback) drawScene(ctx2d, fallback, 1, width, height, 1, visualStyle);
         }
 
         // Reset transforms before scanlines
@@ -685,6 +700,8 @@ export const renderVideoHeadless = async (
         ctx2d.setTransform(1, 0, 0, 1, 0, 0);
 
         drawScanlines(ctx2d, width, height);
+        drawVignette(ctx2d, width, height);
+        drawVideoOverlays(ctx2d, elapsed, width, height, captionCues, conceptCards);
 
         requestAnimationFrame(renderLoop);
       } catch (err) {

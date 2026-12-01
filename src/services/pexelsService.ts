@@ -237,6 +237,19 @@ const getToneModifiers = (tone: string): string[] => {
   return ['cinematic', 'professional'];
 };
 
+const QUERY_STOP_WORDS = new Set(`a an and are as at be been by for from had has have he her hers him his i in into is it its of on or our she that the their them they this to was were what when where which who will with you your de da das do dos e em na nas no nos ou para pela pelas pelo pelos que quem se sem sua suas seu seus um uma uns umas ao aos à às como por`.split(/\s+/));
+
+const extractTopicTerms = (text: string): string[] => {
+  const words = String(text || '').replace(/[^\p{L}\p{N}\s'-]/gu, ' ').split(/\s+/).filter(Boolean);
+  return words
+    .map((word) => word.replace(/^[-']+|[-']+$/g, ''))
+    .filter((word) => word.length > 2 && !QUERY_STOP_WORDS.has(word.toLocaleLowerCase()))
+    .slice(0, 7);
+};
+
+const isHistoricalTopic = (text: string): boolean =>
+  /\b(16th|17th|18th|19th|century|centuries|ancient|medieval|renaissance|baroque|philosoph|descartes|século|antigo|antiga|medieval|renascimento|barroco|filósofo|filosofia|manuscrito|reinado|império|monarquia|revolução)\b/i.test(text);
+
 /**
  * RULE 1+2+4: Builds a contextual Pexels search query.
  * Combines emotion-detected visual context with tone-based modifier.
@@ -247,6 +260,8 @@ export const buildContextualQuery = (
   sectionTitle: string,
   narrativeTone: string,
 ): string => {
+  const topicTerms = extractTopicTerms(`${sectionTitle} ${sectionText}`);
+  if (topicTerms.length) return topicTerms.slice(0, 4).join(' ');
   const emotion = detectEmotion(sectionText + ' ' + sectionTitle);
   const emotionVisuals = EMOTION_VISUAL_MAP[emotion] || ['landscape', 'atmosphere'];
   const toneModifiers = getToneModifiers(narrativeTone);
@@ -271,18 +286,36 @@ export const buildQueryVariants = (
   const emotion = detectEmotion(sectionText + ' ' + sectionTitle);
   const emotionVisuals = EMOTION_VISUAL_MAP[emotion] || ['landscape', 'atmosphere'];
   const toneModifiers = getToneModifiers(narrativeTone);
-  
+
+  const topicTerms = extractTopicTerms(`${sectionTitle} ${sectionText}`);
   const queries: string[] = [];
   const used = new Set<string>();
+  const addQuery = (query: string) => {
+    const normalized = query.replace(/\s+/g, ' ').trim();
+    const key = normalized.toLocaleLowerCase();
+    if (normalized && !used.has(key)) {
+      used.add(key);
+      queries.push(normalized);
+    }
+  };
+
+  if (topicTerms.length) {
+    addQuery(topicTerms.slice(0, 4).join(' '));
+    if (topicTerms.length > 4) addQuery(topicTerms.slice(0, 2).join(' '));
+  }
+
+  if (isHistoricalTopic(`${sectionTitle} ${sectionText} ${niche}`)) {
+    const namedEntity = topicTerms.slice(0, 2).join(' ');
+    addQuery(`${namedEntity} historical portrait`);
+    addQuery('historical engraving manuscript');
+    addQuery('antique map old book');
+  }
   
   // Generate 4-6 unique combinations
   for (let i = 0; i < Math.min(emotionVisuals.length, 3); i++) {
     for (let j = 0; j < Math.min(toneModifiers.length, 2); j++) {
       const q = `${emotionVisuals[i]} ${toneModifiers[j]}`;
-      if (!used.has(q)) {
-        used.add(q);
-        queries.push(q);
-      }
+      addQuery(q);
       if (queries.length >= 5) break;
     }
     if (queries.length >= 5) break;
@@ -290,10 +323,10 @@ export const buildQueryVariants = (
   
   // Add a niche-only fallback query
   if (niche) {
-    queries.push(niche.split(' ').slice(0, 2).join(' '));
+    addQuery(niche.split(' ').slice(0, 2).join(' '));
   }
-  
-  return queries;
+
+  return queries.slice(0, 8);
 };
 
 // =============================================

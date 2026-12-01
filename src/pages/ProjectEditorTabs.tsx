@@ -24,6 +24,7 @@ import {
   Sparkles, X,
 } from 'lucide-react';
 import { Project, Video as VideoType, VisualEffect } from '../types';
+import type { CaptionCue } from '../types';
 
 // ── Local helpers (preview-only, not for render) ──────────────────────────────
 
@@ -333,6 +334,7 @@ export interface StudioTabProps {
   musicVolume: number;
   isGeneratingMusic: boolean;
   currentSegmentIndex: number;
+  captionCues: CaptionCue[];
   lastValidImage: string | null;
   studioCanvasRef: React.RefObject<HTMLCanvasElement>;
   onPlay: () => void;
@@ -344,7 +346,7 @@ export interface StudioTabProps {
 export const StudioTab: React.FC<StudioTabProps> = ({
   video, isShort, isSquare, playerClass, isPlaying,
   playbackTime, totalDurationState, isMusicEnabled, isGeneratingMusic,
-  currentSegmentIndex, lastValidImage, studioCanvasRef,
+  currentSegmentIndex, captionCues, lastValidImage, studioCanvasRef,
   onPlay, onStop, onToggleMusic, onGenerateMusic,
 }) => (
   <div className="flex flex-col items-center">
@@ -362,13 +364,6 @@ export const StudioTab: React.FC<StudioTabProps> = ({
           height={isShort ? 1920 : 1080}
           className="w-full h-full object-contain z-10"
         />
-        {video.script?.segments[currentSegmentIndex] && (
-          <div className={`absolute bottom-10 left-0 right-0 p-8 text-center z-30 transition-all duration-500 ${isPlaying ? 'opacity-100' : 'opacity-0'}`}>
-            <span className="bg-black/60 backdrop-blur-md px-6 py-3 rounded-xl text-white text-lg font-medium border border-white/10">
-              {video.script.segments[currentSegmentIndex]?.narratorText}
-            </span>
-          </div>
-        )}
       </div>
       <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-40 bg-black/20">
         <button onClick={isPlaying ? onStop : onPlay}

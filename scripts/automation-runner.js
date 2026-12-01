@@ -28,6 +28,15 @@ import { setInjectedPexelsKey } from '../src/services/pexelsService.ts';
 import { setInjectedGeminiKeys } from '../src/services/geminiCore.ts';
 import { buildSlotVisualPrompt, collectPexelsIds, getSegmentVisualPrompts } from '../src/services/visualSceneService.ts';
 import { generateVoiceover } from '../src/services/geminiCore.ts';
+import {
+  getConversationalScriptGuidance,
+  getScriptVisualGuidance,
+  normalizeNarrationSpeed,
+  buildSegmentStarts,
+  buildVideoCaptionCues,
+  buildAssSubtitleScript,
+  normalizeConceptCards,
+} from '../src/services/videoCraft.ts';
 import { createPersistState, persistMerged } from '../src/services/projectSync.ts';
 import {
   buildIdeasPrompt,
@@ -1240,6 +1249,8 @@ async function stepScript(topic, projectData, specificContext = '') {
   const prompt = `Write a YouTube video script about "${topic}" for a ${projectData.defaultTone || 'Engaging'} channel about "${projectData.channelTheme}".
 Target duration: ${projectData.defaultDuration || 'Standard (5-8 min)'}.
 Language: ${projectData.language || 'en'}.
+${getConversationalScriptGuidance(projectData.language || 'the requested language')}
+${getScriptVisualGuidance()}
 ${angleBlock}${libraryBlock}
 WORD COUNT REQUIREMENT: Write narrator text totaling between ${minWords} and ${maxWords} words across all segments combined.
 NUMBER OF SEGMENTS: Generate exactly ${segments} segments.
@@ -1261,6 +1272,7 @@ Return JSON with this structure:
 }`;
 
   const script = await geminiWithRetry(() => geminiGenerateJSON(prompt, 16384));
+  script.conceptCards = normalizeConceptCards(script.conceptCards, script.segments?.length || 24);
   const totalWords = (script.segments || []).reduce((sum, s) => sum + (s.narratorText || '').split(/\s+/).filter(Boolean).length, 0);
   const estMin = (totalWords / 150).toFixed(1);
   log('✅', `Script generated: ${script.segments?.length || 0} segments, ~${totalWords} words (~${estMin} min)`);
@@ -1331,7 +1343,8 @@ async function stepVoice(script, projectData) {
   const audioChunks = [];
   // Duração REAL de áudio de cada segmento (inclui a pausa depois dele). É ela — e não a
   // estimativa da IA — que define quanto tempo de vídeo cada segmento precisa.
-  const segmentSeconds = new Array(segments.length).fill(0);
+  const spokenSeconds = new Array(segments.length).fill(0);
+  const pauseSeconds = 0.35;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autopost_tts_'));
 
   try {
@@ -1345,18 +1358,17 @@ async function stepVoice(script, projectData) {
 
       log('🎤', `  Generating TTS for segment ${i + 1}/${segments.length} (${text.length} chars)...`);
 
-      const arrayBuffer = await generateVoiceover(text, projectData.defaultVoice || 'Fenrir', projectData.defaultTone || 'Cinematic');
+      const arrayBuffer = await generateVoiceover(text, projectData.defaultVoice || 'Fenrir', projectData.defaultTone || 'Cinematic', undefined, projectData.language || 'Portuguese (BR)');
       geminiRequestCount++;
 
       const normalizedPcm = await normalizeAudioChunkToPcm(Buffer.from(arrayBuffer), 'audio/pcm', tmpDir, i);
       audioChunks.push(normalizedPcm);
-      segmentSeconds[i] = normalizedPcm.length / PCM_BYTES_PER_SECOND;
+      spokenSeconds[i] = normalizedPcm.length / PCM_BYTES_PER_SECOND;
 
       // Small delay between segments to avoid rate limits
       if (i < segments.length - 1) {
         const silence = Buffer.alloc(Math.floor(24000 * 2 * 0.35));
         audioChunks.push(silence);
-        segmentSeconds[i] += silence.length / PCM_BYTES_PER_SECOND;
         await new Promise(r => setTimeout(r, 2000));
       }
     }
@@ -1369,8 +1381,14 @@ async function stepVoice(script, projectData) {
     const mimeType = 'audio/pcm';
 
     const totalSeconds = combined.length / PCM_BYTES_PER_SECOND;
+    const narrationSpeed = normalizeNarrationSpeed(projectData.narrationSpeed);
+    const segmentAudioDurations = spokenSeconds.map((seconds) => seconds / narrationSpeed);
+    const segmentStarts = buildSegmentStarts(segmentAudioDurations, pauseSeconds / narrationSpeed);
+    const visualSegmentDurations = segmentAudioDurations.map((seconds, index) =>
+      seconds + (index < segmentAudioDurations.length - 1 ? pauseSeconds / narrationSpeed : 0)
+    );
     log('✅', `Voice generated: ${(segments.length)} segments, ${(combined.length / 1024 / 1024).toFixed(1)}MB total, ${totalSeconds.toFixed(1)}s de narração, normalized=${mimeType}`);
-    return { audioBase64: combinedBase64, mimeType, segmentSeconds, totalSeconds };
+    return { audioBase64: combinedBase64, mimeType, segmentSeconds: visualSegmentDurations, segmentAudioDurations, segmentStarts, narrationSpeed, totalSeconds };
   } finally {
     try { cleanupTmp(tmpDir); } catch {}
   }
@@ -1389,7 +1407,7 @@ const VISUAL_CONCURRENCY = 3;
 // compartilhado por TODAS as chamadas de rede do runner).
 
 
-async function stepVisuals(script, projectData, existingScenes, segmentSeconds) {
+async function stepVisuals(script, projectData, existingScenes, segmentSeconds, segmentStarts) {
   log('🎨', 'Step 4: Searching visuals...');
 
   // Node has no localStorage — inject the keys loadUserKeys() already
@@ -1407,7 +1425,9 @@ async function stepVisuals(script, projectData, existingScenes, segmentSeconds) 
   // startTime/narratorText/sectionTitle, which the shared resolver uses for
   // richer Pexels queries.
   const slots = [];
-  let cursorTime = 0;
+  const starts = Array.isArray(segmentStarts) && segmentStarts.length === script.segments.length
+    ? segmentStarts
+    : buildSegmentStarts(segmentSeconds || script.segments.map((seg) => Number(seg.estimatedDuration) || 5));
   // Com a narração já gerada, cada segmento dura o que o ÁUDIO dura. A estimativa da IA
   // (estimatedDuration) errava — principalmente em roteiros longos — e o vídeo terminava antes
   // da fala. Ela só é usada se não houver áudio medido.
@@ -1437,12 +1457,11 @@ async function stepVisuals(script, projectData, existingScenes, segmentSeconds) 
         segmentIndex: i,
         slotInSegment: j,
         duration: slotDur,
-        startTime: cursorTime,
+        startTime: starts[i] + j * slotDur,
         narratorText: seg.narratorText || basePrompt,
         sectionTitle: seg.sectionTitle || `Section ${i}`,
         prompt: buildSlotVisualPrompt(seg, basePrompt, i, j, slotCount, projectData.channelTheme),
       });
-      cursorTime += slotDur;
     }
   }
 
@@ -1570,7 +1589,7 @@ Return JSON:
   return metadata;
 }
 
-async function stepRenderVideo(scenes, script, audioBase64, thumbnailBase64, projectData, audioMimeType = 'audio/pcm', audioSeconds = 0) {
+async function stepRenderVideo(scenes, script, audioBase64, thumbnailBase64, projectData, audioMimeType = 'audio/pcm', audioSeconds = 0, voiceMetrics = {}) {
   log('🎬', 'Step 7: Rendering video with FFmpeg...');
 
   const tmpDir = path.join(os.tmpdir(), `autopost_${Date.now()}`);
@@ -1589,6 +1608,20 @@ async function stepRenderVideo(scenes, script, audioBase64, thumbnailBase64, pro
   // 🎵 Step 6.5: Generate procedural ambience to match total video duration
   // A ambiência cobre o MAIOR entre os visuais e a narração (nunca acaba antes da fala).
   const totalDuration = Math.max(visuals.reduce((sum, v) => sum + (v.duration || 0), 0), Number(audioSeconds) || 0);
+  const narrationSpeed = normalizeNarrationSpeed(voiceMetrics.narrationSpeed ?? projectData.narrationSpeed);
+  const format = projectData.defaultFormat || 'Landscape 16:9';
+  const isPortrait = String(format).includes('9:16');
+  const isSquare = String(format).includes('1:1');
+  const width = isPortrait ? 1080 : isSquare ? 1080 : 1920;
+  const height = isPortrait ? 1920 : isSquare ? 1080 : 1080;
+  const captionCues = buildVideoCaptionCues(
+    script.segments || [],
+    voiceMetrics.segmentStarts || [],
+    voiceMetrics.segmentAudioDurations || [],
+  );
+  const subtitleScript = captionCues.length
+    ? buildAssSubtitleScript(captionCues, normalizeConceptCards(script.conceptCards, script.segments?.length || 24), width, height)
+    : '';
   let musicPath = null;
   try {
     musicPath = path.join(tmpDir, 'ambience.m4a');
@@ -1607,6 +1640,11 @@ async function stepRenderVideo(scenes, script, audioBase64, thumbnailBase64, pro
     musicUrl: musicPath,
     thumbnailBase64: thumbnailBase64 || null,
     audioDurationSeconds: Number(audioSeconds) || 0,
+    narrationSpeed,
+    format,
+    width,
+    height,
+    subtitleScript,
     tmpDir,
   });
 
@@ -2183,7 +2221,7 @@ async function processProject(projectRow) {
     // that failed, instead of all-or-nothing).
     currentStep = 'visuals';
     await safeInsertAutopilotLog({ project_id: projectId, status: 'running', message: 'Buscando/gerando visuais', step: currentStep, video_title: videoTitle, runner: 'github-actions' });
-    const scenes = await stepVisuals(script, data, isResume ? resumeVideo?.visualScenes : undefined, voiceResult.segmentSeconds);
+    const scenes = await stepVisuals(script, data, isResume ? resumeVideo?.visualScenes : undefined, voiceResult.segmentSeconds, voiceResult.segmentStarts);
     await updateRunnerVideo(projectId, data, videoId, { visualScenes: scenes, status: 'VIDEO_GENERATED' }, 'Visuals saved');
 
     // Step 5 (thumbnail) agora vem DEPOIS do render — a thumbnail é feita de um
@@ -2211,7 +2249,7 @@ async function processProject(projectRow) {
     // Step 7: Render Video (now receives audio!)
     currentStep = 'render';
     await safeInsertAutopilotLog({ project_id: projectId, status: 'running', message: 'Renderizando vídeo no runner headless', step: currentStep, video_title: videoTitle, runner: 'github-actions' });
-    const renderResult = await stepRenderVideo(scenes, script, audioBase64, null, data, audioMimeType, narrationSeconds);
+    const renderResult = await stepRenderVideo(scenes, script, audioBase64, null, data, audioMimeType, narrationSeconds, voiceResult);
 
     // Step 7.5: Thumbnail a partir de um CORTE do vídeo renderizado — sem
     // geração de imagem do Gemini (cota de imagem minúscula não trava mais).
