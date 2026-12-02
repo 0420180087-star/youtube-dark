@@ -351,7 +351,7 @@ export const ProjectHub: React.FC = () => {
       if (isPreviewingVoice) return;
       setIsPreviewingVoice(true);
       try {
-          const buffer = await generateVoiceover(`Esta é uma prévia da voz usando a API do Gemini.`, editVoice);
+          const buffer = await generateVoiceover(`Esta é uma prévia da voz, com ritmo natural e uma pausa antes da ideia principal.`, editVoice, editTone, undefined, editLanguage);
           const ctx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
           const audioBuffer = await decodeAudioData(buffer, ctx);
           const source = ctx.createBufferSource();

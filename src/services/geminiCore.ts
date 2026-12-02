@@ -866,13 +866,13 @@ export const generateMissingNarratorTexts = async (topic: string, segments: Scri
     return executeGeminiRequest(async (ai) => {
         const segmentsContext = segments.map((s, i) => `Segment #${i+1}: ${s.sectionTitle}\nVisuals: ${s.visualDescriptions.join(', ')}`).join('\n\n');
         
-        const prompt = `Topic: "${topic}"\nTone: ${tone}\nLanguage: ${language}\n\nSEGMENTS:\n${segmentsContext}\n\nWrite narrator text for each segment. Return JSON array of strings.`;
+        const prompt = `Topic: "${topic}"\nTone: ${tone}\nLanguage: ${language}\n${getConversationalScriptGuidance(language)}\n\nSEGMENTS:\n${segmentsContext}\n\nWrite spoken narrator text for each segment. Keep a natural conversational voice; don't invent personal experiences. Return JSON array of strings.`;
 
         const response = await ai.models.generateContent({
             model: await getTextModel(),
             contents: prompt,
             config: {
-                systemInstruction: "You are a professional scriptwriter. Return ONLY a JSON array of strings.",
+                systemInstruction: `You are a professional YouTube storyteller. Return ONLY a JSON array of spoken narration. ${getConversationalScriptGuidance(language)}`,
                 responseMimeType: "application/json",
                 responseSchema: {
                     type: Type.ARRAY,
