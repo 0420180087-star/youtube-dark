@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, Link } from 'react-router-dom';
 import { useProjects } from '../context/ProjectContext';
@@ -7,13 +7,14 @@ import { ProjectStatus, VisualScene, VisualEffect } from '../types';
 import { 
     generateVideoScript, generateVoiceover,
     generateDarkAmbience, decodeAudioData, mergeAudioBuffers, 
-    audioBufferToBase64, generateThumbnail, generateVideoMetadata,
+    audioBufferToBase64, changeAudioSpeed, generateThumbnail, generateVideoMetadata,
     generateSingleNarratorText, generateMissingNarratorTexts,
     generateThumbnailHook, generateGeminiThumbnail, thumbnailErrorReason, clearExhaustedKeys, cancelGeminiSession
 } from '../services/geminiService';
 import { uploadVideoToYouTube } from '../services/youtubeService';
-import { buildSlotVisualPrompt, collectPexelsIds, getSegmentVisualPrompts } from '../services/visualSceneService';
+import { buildVisualSlotPlan, collectPexelsIds, getSegmentVisualPrompts } from '../services/visualSceneService';
 import { resolveVisualSlots, VisualSlotSpec } from '../services/visualsPipeline';
+import { buildSegmentStarts, drawVideoOverlays, getVideoCaptionCues, normalizeNarrationSpeed } from '../services/videoCraft';
 import {
   ScriptTab, AudioTab, VisualsTab, StudioTab, PublishTab,
 } from './ProjectEditorTabs';
@@ -374,8 +375,8 @@ export const ProjectEditor: React.FC = () => {
     }
   };
 
-  const handlePreviewVoice = async () => { if(isPreviewingVoice) return; setIsPreviewingVoice(true); try { const b = await generateVoiceover("Preview.", selectedVoice, scriptTone); const ctx = new AudioContext({sampleRate:24000}); const ab = await decodeAudioData(b,ctx); const s = ctx.createBufferSource(); s.buffer=ab; s.connect(ctx.destination); s.start(0); s.onended=()=>{setIsPreviewingVoice(false); ctx.close();}; } catch(e){setIsPreviewingVoice(false);} };
-  const handlePreviewSegment = async (idx:number, txt:string) => { if(previewingSegmentAudio!==null) return; setPreviewingSegmentAudio(idx); try { const b = await generateVoiceover(txt, selectedVoice, scriptTone); const ctx = new AudioContext({sampleRate:24000}); const ab = await decodeAudioData(b,ctx); const s = ctx.createBufferSource(); s.buffer=ab; s.connect(ctx.destination); s.start(0); s.onended=()=>{setPreviewingSegmentAudio(null); ctx.close();}; } catch(e){setPreviewingSegmentAudio(null);} };
+  const handlePreviewVoice = async () => { if(isPreviewingVoice) return; setIsPreviewingVoice(true); try { const b = await generateVoiceover("Esta é uma prévia da voz, com ritmo natural e uma pausa antes da ideia principal.", selectedVoice, scriptTone, undefined, project?.language || 'Portuguese (BR)'); const ctx = new AudioContext({sampleRate:24000}); const ab = await decodeAudioData(b,ctx); const s = ctx.createBufferSource(); s.buffer=ab; s.connect(ctx.destination); s.start(0); s.onended=()=>{setIsPreviewingVoice(false); ctx.close();}; } catch(e){setIsPreviewingVoice(false);} };
+  const handlePreviewSegment = async (idx:number, txt:string) => { if(previewingSegmentAudio!==null) return; setPreviewingSegmentAudio(idx); try { const b = await generateVoiceover(txt, selectedVoice, scriptTone, undefined, project?.language || 'Portuguese (BR)'); const ctx = new AudioContext({sampleRate:24000}); const ab = await decodeAudioData(b,ctx); const s = ctx.createBufferSource(); s.buffer=ab; s.connect(ctx.destination); s.start(0); s.onended=()=>{setPreviewingSegmentAudio(null); ctx.close();}; } catch(e){setPreviewingSegmentAudio(null);} };
   const handleGenerateAudio = async () => {
       // Cancel any previous in-flight audio generation
       audioGenAbortRef.current?.abort();
@@ -385,8 +386,8 @@ export const ProjectEditor: React.FC = () => {
       setIsConfigModalOpen(false);
       setIsGeneratingAudio(true);
       const b: AudioBuffer[] = [];
-      const ts = [0];
       let dur = 0;
+      const spokenDurations: number[] = [];
       const SEGMENT_PAUSE = 0.4; // natural breathing gap between segments
       const ctx = new AudioContext({ sampleRate: 24000 });
       try {
@@ -396,25 +397,31 @@ export const ProjectEditor: React.FC = () => {
               setGeneratingAudioIndex(i);
               const s = segs[i];
               // Pass scriptTone so voice style matches the video tone
-              const buf = await generateVoiceover(s.narratorText || s.sectionTitle, selectedVoice, scriptTone, audioSessionId.current);
+              const buf = await generateVoiceover(s.narratorText || s.sectionTitle, selectedVoice, scriptTone, audioSessionId.current, project?.language || 'Portuguese (BR)');
               const ab = await decodeAudioData(buf, ctx);
               b.push(ab);
+              spokenDurations.push(ab.duration);
               dur += ab.duration;
 
               // Add natural silence gap between segments (not after last)
               if (i < segs.length - 1) {
-                  ts.push(dur);
                   const silenceFrames = Math.ceil(SEGMENT_PAUSE * 24000);
                   const silenceBuf = ctx.createBuffer(1, silenceFrames, 24000);
                   b.push(silenceBuf); // already zeroed = silence
                   dur += SEGMENT_PAUSE;
               }
           }
-          const fb = mergeAudioBuffers(b, ctx);
+          if (abort.signal.aborted) return;
+          const merged = mergeAudioBuffers(b, ctx);
+          const speed = normalizeNarrationSpeed(project?.narrationSpeed);
+          const fb = speed > 1.005 ? changeAudioSpeed(merged, ctx, speed) : merged;
+          const finalSpokenDurations = spokenDurations.map((duration) => duration / speed);
+          const ts = buildSegmentStarts(finalSpokenDurations, SEGMENT_PAUSE / speed);
           updateVideo(project!.id, video!.id, { 
               status: ProjectStatus.AUDIO_GENERATED, 
               audioUrl: audioBufferToBase64(fb), 
-              segmentTimestamps: ts 
+              segmentTimestamps: ts,
+              segmentAudioDurations: finalSpokenDurations,
           });
           setActiveTab('video');
       } catch (e: any) {
@@ -467,38 +474,15 @@ export const ProjectEditor: React.FC = () => {
           const maxMediaDur = Math.max(2, project?.maxMediaDurationSeconds ?? 6);
 
           // ── Build the full slot plan up front (unchanged timing math) ──────
-          const slots: VisualSlotSpec[] = [];
-          const slotExisting: (VisualScene | null)[] = [];
-
-          for (let i = 0; i < segs.length; i++) {
-              const start = starts[i];
-              const end = (starts[i + 1] !== undefined) ? starts[i + 1] : totDur;
-              const totalSegmentDur = Math.max(1, end - start);
-              const s = segs[i];
-              const prompts = getSegmentVisualPrompts(s);
-
-              const slotCount = Math.max(prompts.length, Math.ceil(totalSegmentDur / maxMediaDur));
-              const useExactCut = slotCount === Math.ceil(totalSegmentDur / maxMediaDur) && slotCount >= prompts.length;
-
-              let currentSceneStart = start;
-              for (let j = 0; j < slotCount; j++) {
-                  const basePrompt = prompts[j % prompts.length];
-                  const prompt = buildSlotVisualPrompt(s, basePrompt, i, j, slotCount, project?.channelTheme);
-                  const remaining = (start + totalSegmentDur) - currentSceneStart;
-                  const dur = useExactCut ? Math.min(maxMediaDur, remaining) : totalSegmentDur / slotCount;
-
-                  slots.push({
-                      segmentIndex: i, slotInSegment: j, prompt,
-                      narratorText: s.narratorText || basePrompt,
-                      sectionTitle: s.sectionTitle || `Section ${i}`,
-                      startTime: currentSceneStart, duration: dur,
-                  });
-                  slotExisting.push(
-                      priorScenes.find(sc => sc.segmentIndex === i && Math.abs(sc.startTime - currentSceneStart) < 0.05) || null
-                  );
-                  currentSceneStart += dur;
-              }
-          }
+          const segmentStarts = segs.map((_, index) => Number(starts[index]) || 0);
+          const segmentDurations = segs.map((_, index) => {
+              const end = index + 1 < segs.length ? segmentStarts[index + 1] : totDur;
+              return Math.max(1, end - segmentStarts[index]);
+          });
+          const slots: VisualSlotSpec[] = buildVisualSlotPlan(segs, segmentStarts, segmentDurations, maxMediaDur, project?.channelTheme);
+          const slotExisting: (VisualScene | null)[] = slots.map(slot =>
+              priorScenes.find(scene => scene.segmentIndex === slot.segmentIndex && Math.abs(scene.startTime - slot.startTime) < 0.05) || null
+          );
 
           const pexelsUsedIds = collectPexelsIds(priorScenes);
           const liveScenes: VisualScene[] = [];
@@ -558,7 +542,7 @@ export const ProjectEditor: React.FC = () => {
           const blob = await renderVideoHeadless(video, (percent, status) => {
               setRenderProgress(percent);
               setRenderStatus(status);
-          }, { maxMediaDurationSeconds: project?.maxMediaDurationSeconds });
+          }, { maxMediaDurationSeconds: project?.maxMediaDurationSeconds, visualStyle: project?.visualPacing?.style });
 
           const url = URL.createObjectURL(blob);
           setGeneratedVideoBlob(blob);
@@ -796,7 +780,7 @@ export const ProjectEditor: React.FC = () => {
                               
                               const currentScene = video.visualScenes[activeSceneIdx];
                               const nextScene = video.visualScenes[activeSceneIdx + 1];
-                              const transitionDuration = 0.4;
+                              const transitionDuration = 0;
                               const timeToNext = currentScene.startTime + currentScene.duration - elapsed;
 
                               const drawSceneToStudio = (scene: any, alpha: number) => {
@@ -856,12 +840,13 @@ export const ProjectEditor: React.FC = () => {
                               
                               // Overlays
                               drawScanlines(ctx, width, height, elapsed);
-                              const vignettePulse = 0.6 + (Math.sin(elapsed * 4) * 0.15); 
+                              const vignettePulse = project?.visualPacing?.style === 'vintage' ? 0.3 : 0.28;
                               const gradient = ctx.createRadialGradient(width/2, height/2, width/4, width/2, height/2, width);
                               gradient.addColorStop(0, 'rgba(0,0,0,0)');
                               gradient.addColorStop(1, `rgba(0,0,0,${vignettePulse})`);
                               ctx.fillStyle = gradient;
                               ctx.fillRect(0, 0, width, height);
+                              drawVideoOverlays(ctx, elapsed, width, height, captionCues, video.script?.conceptCards || []);
                           }
                       }
                   }
@@ -893,8 +878,6 @@ export const ProjectEditor: React.FC = () => {
       setGeneratingIndex(idx);
       try {
           const segment = video!.script!.segments[idx];
-          const prompts = getSegmentVisualPrompts(segment);
-          
           let newScenes = video!.visualScenes ? [...video!.visualScenes] : [];
           // Remove all scenes for this segment
           newScenes = newScenes.filter(s => s.segmentIndex !== idx);
@@ -924,24 +907,7 @@ export const ProjectEditor: React.FC = () => {
           }
 
           const maxMediaDur = Math.max(2, project?.maxMediaDurationSeconds ?? 6);
-          const slotCount = Math.max(prompts.length, Math.ceil(totalDuration / maxMediaDur));
-          const useExactCut = slotCount === Math.ceil(totalDuration / maxMediaDur) && slotCount >= prompts.length;
-
-          const slots: VisualSlotSpec[] = [];
-          let currentStart = startTime;
-          for (let j = 0; j < slotCount; j++) {
-              const basePrompt = prompts[j % prompts.length];
-              const prompt = buildSlotVisualPrompt(segment, basePrompt, idx, j, slotCount, project?.channelTheme);
-              const remaining = (startTime + totalDuration) - currentStart;
-              const dur = useExactCut ? Math.min(maxMediaDur, remaining) : totalDuration / slotCount;
-              slots.push({
-                  segmentIndex: idx, slotInSegment: j, prompt,
-                  narratorText: segment.narratorText || basePrompt,
-                  sectionTitle: segment.sectionTitle || `Section ${idx}`,
-                  startTime: currentStart, duration: Math.max(1, dur),
-              });
-              currentStart += dur;
-          }
+          const slots: VisualSlotSpec[] = buildVisualSlotPlan([segment], [startTime], [totalDuration], maxMediaDur, project?.channelTheme, idx);
 
           const singleUsedIds = collectPexelsIds(newScenes);
           const resolvedScenes: VisualScene[] = [];
@@ -1302,9 +1268,14 @@ export const ProjectEditor: React.FC = () => {
 
   if (!project || !video) return <div className="p-8 text-center text-slate-500">Project or Video not found</div>;
   const activeScene = video.visualScenes?.[currentSceneIndex];
-  const captionCues = video.script?.segments?.length && video.segmentTimestamps?.length && video.segmentAudioDurations?.length
-    ? buildVideoCaptionCues(video.script.segments, video.segmentTimestamps, video.segmentAudioDurations)
-    : [];
+  const captionCues = useMemo(() => {
+    if (!video.script?.segments?.length || !video.audioUrl) return [];
+    const estimated = video.script.segments.reduce((sum, segment) => sum + (Number(segment.estimatedDuration) || 0), 0);
+    const measured = video.segmentAudioDurations?.reduce((sum, duration) => sum + duration, 0) || 0;
+    const lastStart = video.segmentTimestamps?.[video.segmentTimestamps.length - 1] || 0;
+    const total = Math.max(estimated, measured + Math.max(0, video.script.segments.length - 1) * 0.4, lastStart + (Number(video.script.segments[video.script.segments.length - 1]?.estimatedDuration) || 0));
+    return getVideoCaptionCues(video.script.segments, video.segmentTimestamps, video.segmentAudioDurations, total);
+  }, [video.script, video.audioUrl, video.segmentTimestamps, video.segmentAudioDurations]);
   const isProcessing = isGeneratingScript || isGeneratingAudio || isGeneratingVisuals || isRenderingVideo || isUploading;
   const processingLabel = isGeneratingScript ? 'Thinking...' : isGeneratingAudio ? `Synthesizing...` : isGeneratingVisuals ? `Dreaming...` : isRenderingVideo ? `${renderStatus} (${renderProgress}%)` : isUploading ? `Uploading ${uploadProgress}%` : 'Processing';
 

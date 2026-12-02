@@ -338,7 +338,7 @@ const drawScene = (
 export const renderVideoHeadless = async (
   video: Video,
   onProgress: (percent: number, status: string) => void,
-  options: { maxMediaDurationSeconds?: number } = {}
+  options: { maxMediaDurationSeconds?: number; visualStyle?: string } = {}
 ): Promise<Blob> => {
   if (!video.audioUrl || !video.visualScenes || video.visualScenes.length === 0)
     throw new Error("Missing assets — audio or visual scenes not found");
@@ -601,7 +601,7 @@ export const renderVideoHeadless = async (
     ? getVideoCaptionCues(video.script.segments, video.segmentTimestamps, video.segmentAudioDurations, audioDuration)
     : [];
   const conceptCards = video.script?.conceptCards || [];
-  const visualStyle = video.visualPacing?.style || 'cinematic';
+  const visualStyle = options.visualStyle || 'cinematic';
 
   // ── RENDER LOOP ────────────────────────────────────────────────────────────
   return new Promise((resolve, reject) => {

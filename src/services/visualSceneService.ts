@@ -58,6 +58,55 @@ export const buildSlotVisualPrompt = (
   ].filter(Boolean).join('. ');
 };
 
+export interface PlannedVisualSlot {
+  segmentIndex: number;
+  slotInSegment: number;
+  prompt: string;
+  narratorText: string;
+  sectionTitle: string;
+  startTime: number;
+  duration: number;
+}
+
+/** One deterministic slot plan shared by manual, browser automation, and the headless runner. */
+export const buildVisualSlotPlan = (
+  segments: ScriptSegment[],
+  segmentStarts: number[],
+  segmentDurations: number[],
+  maxMediaDurationSeconds: number,
+  channelTheme?: string,
+  segmentIndexOffset = 0,
+  maxTotalSlots = 500,
+): PlannedVisualSlot[] => {
+  const maxDuration = Math.max(2, Number(maxMediaDurationSeconds) || 6);
+  const slots: PlannedVisualSlot[] = [];
+
+  for (let index = 0; index < segments.length && slots.length < maxTotalSlots; index++) {
+    const segment = segments[index];
+    const prompts = getSegmentVisualPrompts(segment);
+    const start = Math.max(0, Number(segmentStarts[index]) || 0);
+    const duration = Math.max(0.5, Number(segmentDurations[index]) || Number(segment.estimatedDuration) || 5);
+    const slotCount = Math.max(1, prompts.length, Math.ceil(duration / maxDuration));
+    const slotDuration = duration / slotCount;
+    const absoluteSegmentIndex = index + segmentIndexOffset;
+
+    for (let slotIndex = 0; slotIndex < slotCount && slots.length < maxTotalSlots; slotIndex++) {
+      const basePrompt = prompts[slotIndex % prompts.length] || segment.sectionTitle;
+      slots.push({
+        segmentIndex: absoluteSegmentIndex,
+        slotInSegment: slotIndex,
+        prompt: buildSlotVisualPrompt(segment, basePrompt, absoluteSegmentIndex, slotIndex, slotCount, channelTheme),
+        narratorText: segment.narratorText || basePrompt,
+        sectionTitle: segment.sectionTitle || `Section ${absoluteSegmentIndex + 1}`,
+        startTime: start + slotIndex * slotDuration,
+        duration: slotDuration,
+      });
+    }
+  }
+
+  return slots;
+};
+
 const FALLBACK_PALETTES: [string, string, string][] = [
   ['#152238', '#d97706', '#f8fafc'],
   ['#1f2937', '#14b8a6', '#f1f5f9'],

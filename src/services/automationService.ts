@@ -22,7 +22,7 @@ import {
 } from './geminiService';
 import { renderVideoHeadless } from './renderService';
 import { uploadVideoToYouTube } from './youtubeService';
-import { buildSlotVisualPrompt, collectPexelsIds, getSegmentVisualPrompts } from './visualSceneService';
+import { buildVisualSlotPlan, collectPexelsIds } from './visualSceneService';
 import { resolveVisualSlots, VisualSlotSpec } from './visualsPipeline';
 import { buildSegmentStarts, normalizeNarrationSpeed } from './videoCraft';
 
@@ -293,36 +293,15 @@ export async function stepGenerateVisuals(
   const MAX_MEDIA_DUR = Math.max(2, project.maxMediaDurationSeconds ?? 6);
 
   // ── 1. Build the full slot plan up front ────────────────────────────────
-  const slots: VisualSlotSpec[] = [];
-
-  for (let i = 0; i < script.segments.length; i++) {
-    const start = timestamps[i];
-    const next = timestamps[i + 1] || totalDuration;
-    const totalSegmentDur = Math.max(0.5, next - start);
-    const seg = script.segments[i];
-    const prompts: string[] = getSegmentVisualPrompts(seg);
-
-    // No per-segment cap: however many slots it takes to keep every slot at
-    // or under MAX_MEDIA_DUR is how many it gets. A previous fixed cap of 8
-    // silently let a long segment's slots run longer than configured —
-    // exactly the "images stay static too long" bug.
-    const slotCount = Math.max(1, prompts.length, Math.ceil(totalSegmentDur / MAX_MEDIA_DUR));
-    const slotDur = totalSegmentDur / slotCount;
-
-    for (let j = 0; j < slotCount; j++) {
-      if (slots.length >= MAX_SLOTS_TOTAL) break;
-      const basePrompt = prompts[j % prompts.length];
-      slots.push({
-        segmentIndex: i,
-        slotInSegment: j,
-        prompt: buildSlotVisualPrompt(seg, basePrompt, i, j, slotCount, project.channelTheme),
-        narratorText: seg.narratorText || basePrompt,
-        sectionTitle: seg.sectionTitle || `Section ${i}`,
-        startTime: start + j * slotDur,
-        duration: slotDur,
-      });
-    }
-  }
+  const segmentStarts = script.segments.map((_, index) => Number(timestamps[index]) || 0);
+  const segmentDurations = script.segments.map((_, index) => {
+    const start = segmentStarts[index] || 0;
+    const end = index + 1 < script.segments.length ? segmentStarts[index + 1] : totalDuration;
+    return Math.max(0.5, end - start);
+  });
+  const slots: VisualSlotSpec[] = buildVisualSlotPlan(
+    script.segments, segmentStarts, segmentDurations, MAX_MEDIA_DUR, project.channelTheme, 0, MAX_SLOTS_TOTAL,
+  );
 
   // On a resumed video the slot plan is deterministic from script/timestamps,
   // so a matching-length existing scene list lines up by position and can be
