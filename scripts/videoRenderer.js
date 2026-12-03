@@ -118,7 +118,7 @@ function imageToVideoClip(imagePath, outputPath, duration, effect = 'zoom-in', w
       'zoom-in-fast': `scale=${sourceScale}:-2,zoompan=z='min(zoom+0.003,1.8)':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${width}x${height}:fps=30`,
     };
     const grade = visualStyle === 'vintage'
-      ? 'eq=saturation=0.82:contrast=1.06, colorbalance=rs=0.04:gs=0.01:bs=-0.03,noise=alls=2:allf=t+u,vignette=PI/5'
+      ? 'eq=saturation=0.82:contrast=1.06,colorbalance=rs=0.04:gs=0.01:bs=-0.03,noise=alls=2:allf=t+u,vignette=PI/5'
       : 'eq=saturation=1.08:contrast=1.04:brightness=-0.01,vignette=PI/5';
     const filterStr = `${motionFilters[effect] || motionFilters['zoom-in']},scale=${width}:${height},${grade}`;
 
@@ -271,19 +271,19 @@ const PLACEHOLDER_COLORS = [
   ['0x1e1b4b', '0x38bdf8'], ['0x450a0a', '0xfb7185'],
 ];
 
-export function makePlaceholderClip(outputPath, duration, seed = 0) {
+export function makePlaceholderClip(outputPath, duration, seed = 0, width = 1920, height = 1080) {
   const s = Math.abs(Math.trunc(Number(seed) || 0));
   const [c0, c1] = PLACEHOLDER_COLORS[s % PLACEHOLDER_COLORS.length];
   const layout = Math.floor(s / 10) % 4;
   const coords = [
-    'x0=0:y0=0:x1=1920:y1=1080',
-    'x0=1920:y0=0:x1=0:y1=1080',
-    'x0=960:y0=0:x1=960:y1=1080',
-    'x0=0:y0=540:x1=1920:y1=540',
+    `x0=0:y0=0:x1=${width}:y1=${height}`,
+    `x0=${width}:y0=0:x1=0:y1=${height}`,
+    `x0=${Math.round(width / 2)}:y0=0:x1=${Math.round(width / 2)}:y1=${height}`,
+    `x0=0:y0=${Math.round(height / 2)}:x1=${width}:y1=${Math.round(height / 2)}`,
   ][layout];
   const args = [
     '-y', '-f', 'lavfi',
-    '-i', `gradients=s=1920x1080:r=30:c0=${c0}:c1=${c1}:${coords}:speed=0.015:duration=${duration}`,
+    '-i', `gradients=s=${width}x${height}:r=30:c0=${c0}:c1=${c1}:${coords}:speed=0.015:duration=${duration}`,
     '-t', String(duration),
     '-c:v', 'libx264', '-preset', 'fast', '-crf', '22', '-pix_fmt', 'yuv420p', '-r', '30', '-an',
     outputPath,
@@ -458,7 +458,7 @@ export async function renderVideo({ visuals, segments, audioBase64, audioMimeTyp
     for (let i = 0; i < visuals.length; i++) {
       const outPath = path.join(tmpDir, `clip_${i}.mp4`);
       try {
-        await makePlaceholderClip(outPath, renderedDuration(i), i);
+        await makePlaceholderClip(outPath, renderedDuration(i), i, frameWidth, frameHeight);
         resolvedClips.push({ index: i, path: outPath });
       } catch (e2) { console.warn(`  ⚠️ Placeholder do clipe ${i + 1} falhou: ${e2.message}`); }
     }

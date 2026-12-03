@@ -26,7 +26,7 @@ import { refreshAccessToken, uploadVideoFile, uploadThumbnail } from './youtubeU
 import { resolveVisualSlots } from '../src/services/visualsPipeline.ts';
 import { setInjectedPexelsKey } from '../src/services/pexelsService.ts';
 import { setInjectedGeminiKeys } from '../src/services/geminiCore.ts';
-import { buildSlotVisualPrompt, collectPexelsIds, getSegmentVisualPrompts } from '../src/services/visualSceneService.ts';
+import { buildVisualSlotPlan, collectPexelsIds } from '../src/services/visualSceneService.ts';
 import { generateVoiceover } from '../src/services/geminiCore.ts';
 import {
   getConversationalScriptGuidance,
@@ -1268,8 +1268,11 @@ Return JSON with this structure:
       "visualDescriptions": ["visual prompt 1", "visual prompt 2"],
       "estimatedDuration": 30
     }
-  ]
+  ],
+  "conceptCards": [{ "segmentIndex": 0, "title": "short idea label", "items": ["term A", "term B"], "relationship": "→" }]
 }`;
+Return zero to three conceptCards only when the narration actually explains a relationship; do not add facts not present in the script.
+`;
 
   const script = await geminiWithRetry(() => geminiGenerateJSON(prompt, 16384));
   script.conceptCards = normalizeConceptCards(script.conceptCards, script.segments?.length || 24);
@@ -1424,46 +1427,23 @@ async function stepVisuals(script, projectData, existingScenes, segmentSeconds, 
   // 1. Plan all slots up front — same shape as before, now also tracking
   // startTime/narratorText/sectionTitle, which the shared resolver uses for
   // richer Pexels queries.
-  const slots = [];
-  const starts = Array.isArray(segmentStarts) && segmentStarts.length === script.segments.length
+  const hasRealDurations = Array.isArray(segmentSeconds) && segmentSeconds.length === script.segments.length;
+  const measuredStarts = Array.isArray(segmentStarts) && segmentStarts.length === script.segments.length
     ? segmentStarts
     : buildSegmentStarts(segmentSeconds || script.segments.map((seg) => Number(seg.estimatedDuration) || 5));
-  // Com a narração já gerada, cada segmento dura o que o ÁUDIO dura. A estimativa da IA
-  // (estimatedDuration) errava — principalmente em roteiros longos — e o vídeo terminava antes
-  // da fala. Ela só é usada se não houver áudio medido.
-  const hasRealDurations = Array.isArray(segmentSeconds) && segmentSeconds.length === script.segments.length;
-  for (let i = 0; i < script.segments.length; i++) {
-    const seg = script.segments[i];
-    const prompts = getSegmentVisualPrompts(seg);
-    let segDur;
-    if (hasRealDurations) {
-      const real = Number(segmentSeconds[i]) || 0;
-      if (real <= 0.05) continue; // segmento sem áudio: não precisa de visuais
-      segDur = Math.max(2, real);
-    } else {
-      segDur = Math.max(2, Number(seg.estimatedDuration) || 5);
-    }
-    // No per-segment cap: however many slots it takes to keep every slot at
-    // or under MAX_MEDIA_DUR is how many it gets. A previous fixed cap of 8
-    // silently let a long segment's slots run longer than configured —
-    // exactly the "images stay static too long" bug.
-    const slotCount = Math.max(1, prompts.length, Math.ceil(segDur / MAX_MEDIA_DUR));
-    const slotDur = segDur / slotCount;
-
-    for (let j = 0; j < slotCount; j++) {
-      if (slots.length >= VISUAL_MAX_SLOTS_TOTAL) break;
-      const basePrompt = prompts[j % prompts.length];
-      slots.push({
-        segmentIndex: i,
-        slotInSegment: j,
-        duration: slotDur,
-        startTime: starts[i] + j * slotDur,
-        narratorText: seg.narratorText || basePrompt,
-        sectionTitle: seg.sectionTitle || `Section ${i}`,
-        prompt: buildSlotVisualPrompt(seg, basePrompt, i, j, slotCount, projectData.channelTheme),
-      });
-    }
-  }
+  const plannedDurations = script.segments.map((seg, index) => {
+    const measured = Number(segmentSeconds?.[index]) || 0;
+    return measured > 0.05 ? measured : Math.max(2, Number(seg.estimatedDuration) || 5);
+  });
+  const slots = buildVisualSlotPlan(
+    script.segments,
+    measuredStarts,
+    plannedDurations,
+    MAX_MEDIA_DUR,
+    projectData.channelTheme,
+    0,
+    VISUAL_MAX_SLOTS_TOTAL,
+  );
 
   const total = slots.length;
   const pexelsUsedIds = collectPexelsIds(existingScenes || []);
@@ -1607,8 +1587,8 @@ async function stepRenderVideo(scenes, script, audioBase64, thumbnailBase64, pro
 
   // 🎵 Step 6.5: Generate procedural ambience to match total video duration
   // A ambiência cobre o MAIOR entre os visuais e a narração (nunca acaba antes da fala).
-  const totalDuration = Math.max(visuals.reduce((sum, v) => sum + (v.duration || 0), 0), Number(audioSeconds) || 0);
   const narrationSpeed = normalizeNarrationSpeed(voiceMetrics.narrationSpeed ?? projectData.narrationSpeed);
+  const totalDuration = Math.max(visuals.reduce((sum, v) => sum + (v.duration || 0), 0), (Number(audioSeconds) || 0) / narrationSpeed);
   const format = projectData.defaultFormat || 'Landscape 16:9';
   const isPortrait = String(format).includes('9:16');
   const isSquare = String(format).includes('1:1');
@@ -1644,6 +1624,7 @@ async function stepRenderVideo(scenes, script, audioBase64, thumbnailBase64, pro
     format,
     width,
     height,
+    visualStyle: projectData.visualPacing?.style || 'cinematic',
     subtitleScript,
     tmpDir,
   });

@@ -1266,16 +1266,16 @@ export const ProjectEditor: React.FC = () => {
       } 
   };
 
-  if (!project || !video) return <div className="p-8 text-center text-slate-500">Project or Video not found</div>;
-  const activeScene = video.visualScenes?.[currentSceneIndex];
   const captionCues = useMemo(() => {
-    if (!video.script?.segments?.length || !video.audioUrl) return [];
+    if (!video?.script?.segments?.length || !video.audioUrl) return [];
     const estimated = video.script.segments.reduce((sum, segment) => sum + (Number(segment.estimatedDuration) || 0), 0);
     const measured = video.segmentAudioDurations?.reduce((sum, duration) => sum + duration, 0) || 0;
     const lastStart = video.segmentTimestamps?.[video.segmentTimestamps.length - 1] || 0;
     const total = Math.max(estimated, measured + Math.max(0, video.script.segments.length - 1) * 0.4, lastStart + (Number(video.script.segments[video.script.segments.length - 1]?.estimatedDuration) || 0));
     return getVideoCaptionCues(video.script.segments, video.segmentTimestamps, video.segmentAudioDurations, total);
-  }, [video.script, video.audioUrl, video.segmentTimestamps, video.segmentAudioDurations]);
+  }, [video?.script, video?.audioUrl, video?.segmentTimestamps, video?.segmentAudioDurations]);
+  if (!project || !video) return <div className="p-8 text-center text-slate-500">Project or Video not found</div>;
+  const activeScene = video.visualScenes?.[currentSceneIndex];
   const isProcessing = isGeneratingScript || isGeneratingAudio || isGeneratingVisuals || isRenderingVideo || isUploading;
   const processingLabel = isGeneratingScript ? 'Thinking...' : isGeneratingAudio ? `Synthesizing...` : isGeneratingVisuals ? `Dreaming...` : isRenderingVideo ? `${renderStatus} (${renderProgress}%)` : isUploading ? `Uploading ${uploadProgress}%` : 'Processing';
 
@@ -1430,7 +1430,6 @@ export const ProjectEditor: React.FC = () => {
                     musicVolume={musicVolume}
                     isGeneratingMusic={isGeneratingMusic}
                     currentSegmentIndex={currentSegmentIndex}
-                    captionCues={captionCues}
                     lastValidImage={lastValidImage}
                     studioCanvasRef={studioCanvasRef}
                     onPlay={playAudio}

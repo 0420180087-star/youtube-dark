@@ -481,7 +481,7 @@ export async function stepUploadToYouTube(
   callbacks.onProgress('upload', 'Renderizando vídeo...');
   const blob = await renderVideoHeadless(latestVideo, (pct, status) => {
     callbacks.onProgress('upload', status);
-  }, { maxMediaDurationSeconds: project.maxMediaDurationSeconds });
+  }, { maxMediaDurationSeconds: project.maxMediaDurationSeconds, visualStyle: project.visualPacing?.style });
 
   // Detect actual format from blob type — use MP4 when available (faster YouTube processing)
   const blobType = blob.type || 'video/webm';

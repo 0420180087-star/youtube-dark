@@ -24,7 +24,6 @@ import {
   Sparkles, X,
 } from 'lucide-react';
 import { Project, Video as VideoType, VisualEffect } from '../types';
-import type { CaptionCue } from '../types';
 
 // ── Local helpers (preview-only, not for render) ──────────────────────────────
 
@@ -334,7 +333,6 @@ export interface StudioTabProps {
   musicVolume: number;
   isGeneratingMusic: boolean;
   currentSegmentIndex: number;
-  captionCues: CaptionCue[];
   lastValidImage: string | null;
   studioCanvasRef: React.RefObject<HTMLCanvasElement>;
   onPlay: () => void;
@@ -346,7 +344,7 @@ export interface StudioTabProps {
 export const StudioTab: React.FC<StudioTabProps> = ({
   video, isShort, isSquare, playerClass, isPlaying,
   playbackTime, totalDurationState, isMusicEnabled, isGeneratingMusic,
-  currentSegmentIndex, captionCues, lastValidImage, studioCanvasRef,
+  currentSegmentIndex, lastValidImage, studioCanvasRef,
   onPlay, onStop, onToggleMusic, onGenerateMusic,
 }) => (
   <div className="flex flex-col items-center">
