@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { buildVisualSlotPlan, buildSlotVisualPrompt } from './visualSceneService';
+
+describe('shared visual slot planning', () => {
+  it('keeps every media slot within the configured maximum and preserves exact segment indices', () => {
+    const segments = [{
+      sectionTitle: 'A filosofia de Descartes',
+      narratorText: 'No século XVII, Descartes questionou as certezas de sua época.',
+      visualDescriptions: ['René Descartes in a 17th-century study', 'Handwritten philosophical manuscript', 'Antique map and open book'],
+      estimatedDuration: 12,
+    }];
+    const slots = buildVisualSlotPlan(segments, [4], [12], 6, 'filosofia', 3);
+
+    expect(slots).toHaveLength(3);
+    expect(slots.map((slot) => slot.segmentIndex)).toEqual([3, 3, 3]);
+    expect(slots.map((slot) => slot.startTime)).toEqual([4, 8, 12]);
+    expect(slots.every((slot) => slot.duration <= 6)).toBe(true);
+    expect(slots[0]?.prompt).toContain('period-appropriate portrait');
+  });
+
+  it('adds period-specific search context for historical narration', () => {
+    const prompt = buildSlotVisualPrompt(
+      { sectionTitle: 'Descartes', narratorText: 'O filósofo francês viveu no século XVII.' },
+      'Descartes portrait', 0, 0, 1, 'filosofia',
+    );
+    expect(prompt).toContain('archival engraving');
+    expect(prompt).toContain('avoid modern luxury interiors');
+  });
+});

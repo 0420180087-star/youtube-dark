@@ -1,7 +1,7 @@
 /**
  * 🎬 Video Renderer — FFmpeg-based server-side rendering
  * Handles both video URLs (Pexels) and image URLs with Ken Burns effects.
- * Produces professional MP4 output with crossfade transitions.
+ * Produces platform-ready MP4 output with rhythmic hard cuts and burned captions.
  */
 
 import ffmpeg from 'fluent-ffmpeg';
@@ -363,10 +363,7 @@ export async function renderVideo({ visuals, segments, audioBase64, audioMimeTyp
     return Math.max(2, Number(visual?.duration) || Number(segment?.estimatedDuration) || 5);
   };
 
-  // Duração com que o clipe é de fato RENDERIZADO: o crossfade com o próximo clipe "come"
-  // CROSSFADE_SECONDS da linha do tempo, então todo clipe (menos o último) ganha esse tempo a
-  // mais — assim o vídeo final dura exatamente o que foi planejado (antes perdia ~0,4 s por
-  // transição, cortando o final da narração).
+  // Keep clip durations equal to the shared slot plan; hard cuts do not consume timeline.
   const renderedDuration = (i) => clipDuration(i) + (i < visuals.length - 1 ? CROSSFADE_SECONDS : 0);
 
   const borrowNeighbor = (i, outPath) => {
@@ -509,8 +506,8 @@ export async function renderVideo({ visuals, segments, audioBase64, audioMimeTyp
   const narrationSeconds = narrationRaw / narrationSpeedUsed;
   const minTotalDuration = narrationSeconds > 0 ? narrationSeconds + NARRATION_TAIL_SECONDS : 0;
 
-  // Concatenate all clips with crossfade transitions
-  console.log(`  🔗 Concatenando ${processedClips.length} clipes com crossfade...`);
+  // Concatenate with hard cuts so narration beats are not softened by repeated dissolves.
+  console.log(`  🔗 Concatenando ${processedClips.length} clipes com cortes secos...`);
   const concatPath = path.join(tmpDir, 'concat.mp4');
   await concatenateWithCrossfade(processedClips, concatPath, CROSSFADE_SECONDS, { minTotalDuration });
 

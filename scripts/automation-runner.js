@@ -1270,9 +1270,8 @@ Return JSON with this structure:
     }
   ],
   "conceptCards": [{ "segmentIndex": 0, "title": "short idea label", "items": ["term A", "term B"], "relationship": "→" }]
-}`;
-Return zero to three conceptCards only when the narration actually explains a relationship; do not add facts not present in the script.
-`;
+}
+Return zero to three conceptCards only when the narration actually explains a relationship; do not add facts not present in the script.`;
 
   const script = await geminiWithRetry(() => geminiGenerateJSON(prompt, 16384));
   script.conceptCards = normalizeConceptCards(script.conceptCards, script.segments?.length || 24);

@@ -12,7 +12,7 @@ import {
     generateThumbnailHook, generateGeminiThumbnail, thumbnailErrorReason, clearExhaustedKeys, cancelGeminiSession
 } from '../services/geminiService';
 import { uploadVideoToYouTube } from '../services/youtubeService';
-import { buildVisualSlotPlan, collectPexelsIds, getSegmentVisualPrompts } from '../services/visualSceneService';
+import { buildVisualSlotPlan, collectPexelsIds } from '../services/visualSceneService';
 import { resolveVisualSlots, VisualSlotSpec } from '../services/visualsPipeline';
 import { buildSegmentStarts, drawVideoOverlays, getVideoCaptionCues, normalizeNarrationSpeed } from '../services/videoCraft';
 import {
@@ -60,10 +60,10 @@ const applyVisualFilter = (
     _intensity: number = 1
 ) => {
     if (filterType === 'none') { ctx.filter = 'none'; return; }
-    if (filterType === 'saturate') { ctx.filter = 'saturate(150%) contrast(1.1)'; }
+    if (filterType === 'saturate') { ctx.filter = 'saturate(108%) contrast(1.04)'; }
     else if (filterType === 'bw') { ctx.filter = 'grayscale(100%) contrast(1.2)'; }
     else if (filterType === 'high-contrast') { ctx.filter = 'contrast(1.5) saturate(1.2)'; }
-    else if (filterType === 'sepia') { ctx.filter = 'sepia(0.8) contrast(1.1)'; }
+    else if (filterType === 'sepia') { ctx.filter = 'sepia(18%) saturate(88%) contrast(1.06)'; }
 };
 
 const drawScanlines = (ctx: CanvasRenderingContext2D, width: number, height: number, _time: number) => {
@@ -386,7 +386,6 @@ export const ProjectEditor: React.FC = () => {
       setIsConfigModalOpen(false);
       setIsGeneratingAudio(true);
       const b: AudioBuffer[] = [];
-      let dur = 0;
       const spokenDurations: number[] = [];
       const SEGMENT_PAUSE = 0.4; // natural breathing gap between segments
       const ctx = new AudioContext({ sampleRate: 24000 });
@@ -401,14 +400,12 @@ export const ProjectEditor: React.FC = () => {
               const ab = await decodeAudioData(buf, ctx);
               b.push(ab);
               spokenDurations.push(ab.duration);
-              dur += ab.duration;
 
               // Add natural silence gap between segments (not after last)
               if (i < segs.length - 1) {
                   const silenceFrames = Math.ceil(SEGMENT_PAUSE * 24000);
                   const silenceBuf = ctx.createBuffer(1, silenceFrames, 24000);
                   b.push(silenceBuf); // already zeroed = silence
-                  dur += SEGMENT_PAUSE;
               }
           }
           if (abort.signal.aborted) return;
@@ -799,7 +796,7 @@ export const ProjectEditor: React.FC = () => {
                                   }
                                   
                                   let subEffect = scene.effect;
-                                  let visualFilter: any = 'none';
+                                  let visualFilter: any = project?.visualPacing?.style === 'vintage' ? 'sepia' : 'saturate';
                                   let mirror = false;
                                   
                                   ctx.save();

@@ -358,7 +358,7 @@ export const StudioTab: React.FC<StudioTabProps> = ({
         )}
         <canvas
           ref={studioCanvasRef}
-          width={isShort ? 1080 : 1920}
+          width={isShort || isSquare ? 1080 : 1920}
           height={isShort ? 1920 : 1080}
           className="w-full h-full object-contain z-10"
         />

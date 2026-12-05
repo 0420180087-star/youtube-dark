@@ -177,7 +177,7 @@ export async function resolveVisualSlots(opts: ResolveVisualSlotsOptions): Promi
     if (Math.random() < pexelsChance) {
       try {
         const result = await searchContextualMedia(
-          slot.narratorText,
+          slot.prompt,
           slot.sectionTitle,
           project.defaultTone || 'Cinematic',
           project.channelTheme || '',
