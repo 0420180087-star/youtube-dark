@@ -796,7 +796,7 @@ export const ProjectEditor: React.FC = () => {
                                   }
                                   
                                   let subEffect = scene.effect;
-                                  let visualFilter: any = project?.visualPacing?.style === 'vintage' ? 'sepia' : 'saturate';
+                                  const visualFilter = project?.visualPacing?.style === 'vintage' ? 'sepia' : 'saturate';
                                   let mirror = false;
                                   
                                   ctx.save();
