@@ -8,6 +8,7 @@ Depois destes 4 passos (≈10 min, feitos **uma única vez**), o sistema cria e 
 
 1. Abra o **SQL Editor** no painel do Supabase.
 2. Copie o conteúdo **inteiro** de [`supabase/bootstrap.sql`](supabase/bootstrap.sql) e execute.
+3. **Opcional — agentes locais (OpenCode/Hermes):** rode também [`supabase/agent_gateway.sql`](supabase/agent_gateway.sql). Ele cria as chaves de API, a fila de jobs e o bucket privado `agent-renders`. Sem este passo o painel "Agentes locais" em Configurações mostra erro ao criar chave.
 
 Esse arquivo é idempotente: pode rodar de novo sempre que quiser, sem perder dados. Ele substitui todas as migrations antigas (`supabase/migrations/`) — não precisa aplicar nenhuma delas manualmente.
 
@@ -18,7 +19,7 @@ select table_name from information_schema.tables
 where table_schema = 'public' order by 1;
 ```
 
-Deve listar: `autopilot_logs`, `automation_heartbeat`, `project_auth`, `projects`, `user_profiles`, `user_settings`.
+Deve listar: `agent_api_keys`, `agent_job_events`, `agent_jobs`, `autopilot_logs`, `automation_heartbeat`, `project_auth`, `projects`, `user_profiles`, `user_settings`.
 
 > Se o runner do GitHub Actions imprimir `PREFLIGHT FALHOU`, é porque este passo não foi feito (ou foi feito parcialmente). Rode o `bootstrap.sql` novamente.
 
