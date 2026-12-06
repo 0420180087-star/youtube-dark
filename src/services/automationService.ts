@@ -25,6 +25,7 @@ import { uploadVideoToYouTube } from './youtubeService';
 import { buildVisualSlotPlan, collectPexelsIds } from './visualSceneService';
 import { resolveVisualSlots, VisualSlotSpec } from './visualsPipeline';
 import { buildSegmentStarts, normalizeNarrationSpeed } from './videoCraft';
+import { resolveAudioProfile } from './generationPreferences';
 
 export interface PipelineCallbacks {
   onStepStart: (step: AutoPilotStep, message: string) => void;
@@ -190,8 +191,9 @@ export async function stepGenerateVoice(
     for (let i = 0; i < script.segments.length; i++) {
       callbacks.onProgress('voice', `Gerando voz: segmento ${i + 1}/${script.segments.length}...`);
       const seg = script.segments[i];
-      const tone = project.defaultTone || 'Cinematic';
-      const primaryVoice = project.defaultVoice || 'Fenrir';
+      const audioProfile = resolveAudioProfile(project);
+      const tone = audioProfile.tone;
+      const primaryVoice = audioProfile.voice;
       const fallbackVoice = primaryVoice === 'Charon' ? 'Fenrir' : 'Charon';
 
       let ab: AudioBuffer | null = null;
@@ -345,7 +347,7 @@ export async function stepGenerateStudio(
   let musicUrl: string | undefined;
   for (let attempt = 1; attempt <= 2 && !isValidMusicPayload(musicUrl); attempt++) {
     try {
-      musicUrl = await generateDarkAmbience(project.defaultTone || 'Dark');
+      musicUrl = await generateDarkAmbience(resolveAudioProfile(project).musicTone);
     } catch (err: any) {
       console.warn(`[Studio] Música tentativa ${attempt} falhou:`, err?.message);
       musicUrl = undefined;
@@ -841,8 +843,9 @@ export async function stepGenerateAndUploadShort(
     // 2. Generate voice for just this segment
     const { decodeAudioData, mergeAudioBuffers, audioBufferToBase64, generateVoiceover } = await import('./geminiService');
     const ctx = new AudioContext({ sampleRate: 24000 });
+    const shortAudioProfile = resolveAudioProfile(project);
     const audioBuffer = await decodeAudioData(
-      await generateVoiceover(segment.narratorText, project.defaultVoice, project.defaultTone || 'Cinematic'),
+      await generateVoiceover(segment.narratorText, shortAudioProfile.voice, shortAudioProfile.tone),
       ctx
     );
     await ctx.close();

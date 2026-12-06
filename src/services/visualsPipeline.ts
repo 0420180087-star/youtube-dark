@@ -25,6 +25,8 @@ import { Project, Video, VisualScene, VisualEffect } from '../types';
 import { searchContextualMedia } from './pexelsService';
 import { generateSceneImage } from './geminiService';
 import { createFallbackVisualDataUrl } from './visualSceneService';
+import { providerForProject } from './generationPreferences';
+import { requestImagesFromAgent } from './agentImages';
 
 const ANIMATION_EFFECTS: VisualEffect[] = ['zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'zoom-in-fast'];
 
@@ -229,10 +231,49 @@ export async function resolveVisualSlots(opts: ResolveVisualSlotsOptions): Promi
   };
 
   let cursor = 0;
+
+  // Agente local (OpenCode/Hermes): UMA tentativa para o lote inteiro, antes
+  // de Pexels/Gemini. Se nenhum agente do tipo estiver online, ou se ele nao
+  // entregar dentro do prazo, nada muda — o fluxo padrao segue normalmente.
+  const agentProvider = providerForProject(project, 'images');
+  const pendingIndexes = slots
+    .map((_, i) => i)
+    .filter((i) => force || !isSceneUsable(existingScenes?.[i]));
+  if (agentProvider !== 'auto' && pendingIndexes.length) {
+    const agentResult = await requestImagesFromAgent({
+      project,
+      video,
+      slots,
+      kind: agentProvider,
+      slotIndexes: pendingIndexes,
+    });
+    if (agentResult) {
+      for (const idx of pendingIndexes) {
+        const url = agentResult.urls[idx];
+        if (!isUsableVisualUrl(url)) continue;
+        const slot = slots[idx];
+        emit(
+          idx,
+          {
+            segmentIndex: slot.segmentIndex,
+            imageUrl: url as string,
+            prompt: slot.prompt,
+            effect: ANIMATION_EFFECTS[(slot.segmentIndex + slot.slotInSegment) % ANIMATION_EFFECTS.length],
+            startTime: slot.startTime,
+            duration: slot.duration,
+          },
+          'IA',
+          `imagem gerada pelo agente ${agentResult.source}`,
+        );
+      }
+    }
+  }
+
   const worker = async () => {
     while (cursor < total) {
       if (signal?.aborted) return;
       const idx = cursor++;
+      if (resolved[idx]) continue;
       const slot = slots[idx];
 
       let result: ResolvedVisual | null;
