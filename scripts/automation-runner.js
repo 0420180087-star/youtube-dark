@@ -447,6 +447,38 @@ function isQuotaError(err) {
   ].some((kw) => msg.includes(kw));
 }
 
+/** Chave inválida/expirada/revogada — 401/403 ou mensagem de API key. */
+function isAuthError(err) {
+  if (!err) return false;
+  const status = Number(err.response?.status ?? err.status ?? err.error?.code ?? err.code);
+  if (status === 401 || status === 403) return true;
+  const msg = String(err.response?.data?.error?.message || err.message || '').toLowerCase();
+  return /api key (not valid|expired|invalid)|invalid api key|api_key_invalid|permission denied|unauthenticated/.test(msg);
+}
+
+/** Timeout/queda de rede: a requisição não respondeu no teto de tempo. */
+function isTransientNetError(err) {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  if (['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'ENOTFOUND'].includes(code)) return true;
+  const msg = String(err.message || '').toLowerCase();
+  return /timeout of \d+ms exceeded|excedeu \d+s \(timeout\)|socket hang up|network error|econnreset/.test(msg);
+}
+
+/**
+ * Marca uma chave como morta NESTA execução (não adianta insistir nela).
+ * Usada quando o Google responde 401/403 — antes isso derrubava o passo
+ * inteiro mesmo com outras chaves válidas na lista.
+ */
+function markKeyDead(key, reason = 'chave inválida') {
+  if (!key) return;
+  keyCooldowns.set(cdKey(key, 'text'), {
+    availableAt: Date.now() + 6 * 60 * 60 * 1000,
+    reason,
+    cooldownMs: 6 * 60 * 60 * 1000,
+  });
+}
+
 /** Extrai o RetryInfo/retry-after quando o Google manda; senão heurística. */
 function getCooldownMs(err) {
   const body = err?.response?.data;
@@ -829,7 +861,8 @@ async function normalizeAudioChunkToPcm(audioBuffer, mimeType, tmpDir, index) {
 // Teto de tempo padrão para chamadas de rede — nenhuma chamada do pipeline
 // pode ficar pendurada até o timeout de 120 min do job do GitHub Actions.
 const NET_TIMEOUT = {
-  TEXT: 90_000,   // roteiro / ideia / metadados
+  TEXT: 180_000,  // roteiro / ideia / metadados — 90s era curto: o roteiro
+                  // pede até 16k tokens e o Google passou a demorar mais.
   TTS: 60_000,    // narração por segmento
   IMAGE: 45_000,  // thumbnail / cena
   PEXELS: 12_000,
@@ -899,6 +932,25 @@ async function geminiWithRetry(fn, retries = 3) {
       return await fn();
     } catch (err) {
       lastErr = err;
+
+      // Chave inválida (401/403): descarta SÓ essa chave e tenta a próxima.
+      // Antes, um 401 matava o passo mesmo com outras chaves boas na lista.
+      if (isAuthError(err)) {
+        markKeyDead(GEMINI_API_KEY, 'chave inválida (401/403)');
+        log('🔑', `Chave ${maskKey(GEMINI_API_KEY)} recusada pelo Google (401/403) — tentando a próxima.`);
+        if (rotateGeminiKey('text')) continue;
+        throw new Error('Nenhuma chave Gemini válida (todas responderam 401/403). Reconfigure as chaves em Configurações > API Keys.');
+      }
+
+      // Timeout/queda de rede: tenta de novo uma vez com o mesmo modelo
+      // (o teto de tempo do roteiro é alto, mas o Google às vezes demora).
+      if (isTransientNetError(err) && attempt < retries - 1) {
+        attempt++;
+        log('⏳', `Gemini não respondeu (${err.message}) — tentando de novo (${attempt + 1}/${retries}).`);
+        if (!isKeyReady(GEMINI_API_KEY, 'text')) rotateGeminiKey('text');
+        continue;
+      }
+
       if (!isQuotaError(err)) throw err;
 
       await cooldownCurrentKey(err, 'text');
