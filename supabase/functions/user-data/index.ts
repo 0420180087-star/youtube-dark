@@ -60,7 +60,7 @@ serve(async (req) => {
     const email = await verifyGoogleToken(token)
     if (!email) return json({ error: 'Token do Google inválido ou expirado' }, 401, CORS)
 
-    const { action, project_id, gemini_api_keys, pexels_api_key, expected_email } = await req.json()
+    const { action, project_id, gemini_api_keys, pexels_api_key, expected_email, github_token, github_repo } = await req.json()
 
     // Trava de segurança: o app informa o e-mail do login. Se o token for de
     // outra conta Google (ex.: a do canal do YouTube), recusa — antes isso
@@ -83,17 +83,21 @@ serve(async (req) => {
     if (action === 'get_settings') {
       const { data, error } = await admin
         .from('user_settings')
-        .select('gemini_api_keys, pexels_api_key, updated_at')
+        .select('gemini_api_keys, pexels_api_key, github_token, github_repo, updated_at')
         .eq('user_email', email)
         .maybeSingle()
       if (error) return json({ error: error.message }, 500, CORS)
       const keys = data?.gemini_api_keys ?? []
+      const ghToken = String(data?.github_token || '')
       return json({
         email,
         count: keys.length,
         updated_at: data?.updated_at ?? null,
         gemini_api_keys: keys,
         pexels_api_key: data?.pexels_api_key ?? null,
+        has_github_token: ghToken.length > 10,
+        github_token_masked: ghToken ? `••••${ghToken.slice(-4)}` : null,
+        github_repo: data?.github_repo ?? null,
       }, 200, CORS)
     }
 
@@ -149,6 +153,79 @@ serve(async (req) => {
         .eq('user_email', email)
       if (error) return json({ error: error.message }, 500, CORS)
       return json({ ok: true }, 200, CORS)
+    }
+
+    // ── Vigia automático (pg_cron) ───────────────────────────────────────────
+    // O token do GitHub é gravado aqui (service_role) para o pg_cron do
+    // Supabase conseguir disparar o workflow. Nunca devolvemos o token inteiro.
+    if (action === 'save_github_dispatch') {
+      const token = String(github_token || '').trim()
+      const repo = String(github_repo || '').trim() || '0420180087-star/youtube-dark'
+      if (token.length < 10) return json({ error: 'Token do GitHub vazio ou inválido.' }, 400, CORS)
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+        return json({ error: 'Repositório inválido — use o formato dono/repositorio.' }, 400, CORS)
+      }
+      const { error } = await admin.from('user_settings').upsert({
+        user_email: email,
+        github_token: token,
+        github_repo: repo,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_email' })
+      if (error) return json({ error: error.message }, 500, CORS)
+      return json({ ok: true, repo, has_token: true }, 200, CORS)
+    }
+
+    if (action === 'clear_github_dispatch') {
+      const { error } = await admin
+        .from('user_settings')
+        .update({ github_token: null, github_repo: null })
+        .eq('user_email', email)
+      if (error) return json({ error: error.message }, 500, CORS)
+      return json({ ok: true }, 200, CORS)
+    }
+
+    // Dispara o workflow agora, sem esperar o cron. Usado pelo botão
+    // "Disparar execução agora" do painel.
+    if (action === 'dispatch_now') {
+      const { data, error } = await admin
+        .from('user_settings')
+        .select('github_token, github_repo')
+        .eq('user_email', email)
+        .maybeSingle()
+      if (error) return json({ error: error.message }, 500, CORS)
+
+      const token = String(data?.github_token || '').trim()
+      if (token.length < 10) {
+        return json({ ok: false, status: 0, message: 'Nenhum token do GitHub salvo. Cole o token em "Vigia automático" e salve primeiro.' }, 200, CORS)
+      }
+      const repo = String(data?.github_repo || '').trim() || '0420180087-star/youtube-dark'
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+        return json({ ok: false, status: 0, message: 'Repositório inválido — use dono/repositorio.' }, 200, CORS)
+      }
+
+      const res = await fetch(
+        `https://api.github.com/repos/${repo}/actions/workflows/auto-post.yml/dispatches`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+            'User-Agent': 'darkstream-panel',
+          },
+          body: JSON.stringify({ ref: 'main' }),
+          signal: AbortSignal.timeout(15_000),
+        },
+      )
+      if (res.status === 204) {
+        return json({ ok: true, status: 204, message: `Execução solicitada para ${repo}.` }, 200, CORS)
+      }
+      const detail = await res.json().catch(() => ({}))
+      return json({
+        ok: false,
+        status: res.status,
+        message: detail?.message || `GitHub respondeu HTTP ${res.status}`,
+      }, 200, CORS)
     }
 
     return json({ error: `Ação desconhecida: ${action}` }, 400, CORS)

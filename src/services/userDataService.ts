@@ -163,6 +163,10 @@ export interface CloudSettings {
   updated_at?: string | null;
   gemini_api_keys: string[];
   pexels_api_key: string | null;
+  /** Vigia automático: token do GitHub salvo (nunca devolvido inteiro). */
+  has_github_token?: boolean;
+  github_token_masked?: string | null;
+  github_repo?: string | null;
 }
 
 export const getUserSettings = () => callUserData<CloudSettings>('get_settings');
@@ -172,6 +176,20 @@ export const saveUserSettings = (geminiApiKeys: string[], pexelsApiKey: string |
     gemini_api_keys: geminiApiKeys,
     pexels_api_key: pexelsApiKey,
   });
+
+/** Salva o token do GitHub usado pelo vigia (pg_cron) para disparar o workflow. */
+export const saveGithubDispatch = (githubToken: string, githubRepo: string) =>
+  callUserData<{ ok: true; repo: string; has_token: boolean }>('save_github_dispatch', {
+    github_token: githubToken,
+    github_repo: githubRepo,
+  });
+
+export const clearGithubDispatch = () =>
+  callUserData<{ ok: true }>('clear_github_dispatch');
+
+/** Dispara o workflow agora (botão do painel), sem esperar o cron. */
+export const dispatchAutomationNow = () =>
+  callUserData<{ ok: boolean; status: number; message: string }>('dispatch_now');
 
 export const getProjectAuthStatuses = async (): Promise<ProjectAuthStatus[]> => {
   const { rows } = await callUserData<{ rows: ProjectAuthStatus[] }>('get_project_auth');

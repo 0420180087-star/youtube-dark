@@ -2116,8 +2116,8 @@ async function enqueueAgentVideo(data, video, script, metadata, kind, userEmail)
   return row;
 }
 
-async function waitAgentVideoJob(jobId, projectId) {
-  const deadline = Date.now() + AGENT_VIDEO_TIMEOUT_MS;
+async function waitAgentVideoJob(jobId, projectId, timeoutMs = AGENT_VIDEO_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
   let lastLockRenew = Date.now();
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, AGENT_POLL_MS));
@@ -2250,6 +2250,122 @@ async function delegateVideoToAgent({ data, videoId, script, metadata, provider,
     lastError: `Agente ${provider} não concluiu; renderizado na nuvem.`,
   }, 'Fallback para a nuvem');
   return { handled: false, metadata: seo };
+}
+
+// --- THUMBNAIL PELO AGENTE LOCAL (OpenCode/Hermes) ---
+// O vídeo pode ser renderizado na nuvem (Gemini/Pexels/ffmpeg) e ainda assim a
+// capa ser feita pelo agente local. Tentamos opencode e depois hermes; se
+// nenhum estiver online (ou não entregar em alguns minutos), o pipeline segue
+// com o corte do vídeo + texto (sem gastar cota de imagem do Gemini).
+const AGENT_THUMB_TIMEOUT_MS = Math.max(90_000, Number(process.env.AGENT_THUMB_TIMEOUT_MS) || 4 * 60_000);
+
+function buildAgentThumbnailPayload(data, videoId, videoTitle, script) {
+  const video = (data.videos || []).find((v) => v.id === videoId) || {};
+  return {
+    source: 'darkstream-runner',
+    requested_at: new Date().toISOString(),
+    stage: 'thumbnail',
+    project: {
+      id: data.id,
+      title: data.title,
+      description: data.description || null,
+      channel_theme: data.channelTheme,
+      language: data.language || 'pt-BR',
+      default_tone: data.defaultTone || null,
+      format: data.defaultFormat || null,
+    },
+    video: {
+      id: videoId,
+      title: videoTitle,
+      format: video.format || null,
+      specific_context: video.specificContext || null,
+    },
+    script,
+    instructions: {
+      goal: `Gerar a thumbnail (capa) 1280x720, 16:9, do vídeo "${videoTitle}". Use texto curto e legível (gancho + linha de apoio), alto contraste e estilo clickbait do canal.`,
+      output_file: 'thumbnail.jpg',
+      mime_type: 'image/jpeg',
+      thumbnail_size: '1280x720',
+      output: 'Envie thumbnail.jpg (image/jpeg) pelo agent_upload_url e complete o job com agent_complete.',
+      keep_platform_pipeline: true,
+    },
+  };
+}
+
+async function enqueueAgentThumbnail(data, videoId, videoTitle, script, kind, userEmail) {
+  if (!SCHEMA.agent_jobs) return null;
+  const payload = buildAgentThumbnailPayload(data, videoId, videoTitle, script);
+  const { data: row, error } = await supabase
+    .from('agent_jobs')
+    .insert({
+      user_email: normalizeEmail(userEmail),
+      project_id: data.id,
+      video_id: videoId,
+      stage: 'thumbnail',
+      preferred_kind: kind,
+      payload,
+      max_attempts: 1,
+    })
+    .select('id,status')
+    .single();
+  if (error) {
+    log('⚠️', `Não consegui enfileirar a thumbnail para ${kind}: ${error.message}`);
+    return null;
+  }
+  return row;
+}
+
+/**
+ * Pede a thumbnail ao agente local. Devolve { thumbnailBase64, provider } ou
+ * null quando nenhum agente está online/entregou — aí o chamador usa o corte
+ * do vídeo. Nunca lança: a thumbnail não pode travar a publicação.
+ */
+async function delegateThumbnailToAgent({ data, videoId, videoTitle, script, userEmail }) {
+  if (!SCHEMA.agent_jobs || !SCHEMA.agent_api_keys) return null;
+
+  const preferred = resolveGenerationProvider(data.generationPriority, 'thumbnail');
+  const providers = preferred !== 'auto' && preferred
+    ? [preferred, ...['opencode', 'hermes'].filter((p) => p !== preferred)]
+    : ['opencode', 'hermes'];
+
+  for (const provider of providers) {
+    if (!(await agentKindIsOnline(provider, userEmail))) {
+      log('🤖', `Agente ${provider} offline para a thumbnail.`);
+      continue;
+    }
+
+    const job = await enqueueAgentThumbnail(data, videoId, videoTitle, script, provider, userEmail);
+    if (!job) continue;
+
+    log('🤖', `Thumbnail enviada para o agente ${provider} (job ${job.id.slice(0, 8)})...`);
+    const finished = await waitAgentVideoJob(job.id, data.id, AGENT_THUMB_TIMEOUT_MS);
+
+    if (finished?.status === 'succeeded') {
+      const path = String(
+        finished.result?.thumbnail_path || finished.result?.asset_path || finished.result?.video_path || '',
+      );
+      if (path) {
+        const { data: blob, error: dlErr } = await supabase.storage.from('agent-renders').download(path);
+        if (!dlErr && blob) {
+          const base64 = await normalizeThumbnailImage(Buffer.from(await blob.arrayBuffer()).toString('base64'));
+          log('✅', `Thumbnail gerada pelo agente ${provider}.`);
+          return { thumbnailBase64: base64, provider };
+        }
+        log('⚠️', `Thumbnail do agente ${provider} não pôde ser baixada (${dlErr?.message || 'arquivo vazio'}).`);
+      }
+    } else {
+      if (finished && ['queued', 'claimed', 'running'].includes(finished.status)) {
+        await supabase
+          .from('agent_jobs')
+          .update({ status: 'canceled', error: 'Runner seguiu para a thumbnail padrão', finished_at: new Date().toISOString() })
+          .eq('id', job.id)
+          .in('status', ['queued', 'claimed', 'running']);
+      }
+      log('⚠️', `Agente ${provider} não entregou a thumbnail (${finished?.status || 'timeout'}).`);
+    }
+  }
+
+  return null;
 }
 
 // --- YOUTUBE TOKEN HEALTH ---
@@ -2654,21 +2770,42 @@ async function processProject(projectRow) {
     currentStep = 'thumbnail';
     await safeInsertAutopilotLog({ project_id: projectId, status: 'running', message: 'Gerando thumbnail a partir do vídeo', step: currentStep, video_title: videoTitle, runner: 'github-actions' });
     let thumbnailBase64 = null;
+
+    // 1º: agente local (OpenCode/Hermes) — quando online, é ele quem desenha a capa.
     try {
-      const frameThumb = await withStepTimeout(
-        buildThumbnailFromFrame(renderResult.videoPath, videoTitle, data, script, renderResult.tmpDir),
-        90_000,
-        'thumbnail_from_frame',
-      );
-      thumbnailBase64 = frameThumb.thumbnailBase64 || null;
-      log('🖼️', `Thumbnail de corte do vídeo pronta: "${frameThumb.clickbaitText}"`);
+      const agentThumb = await delegateThumbnailToAgent({
+        data,
+        videoId,
+        videoTitle,
+        script,
+        userEmail: projectRow.user_email,
+      });
+      if (agentThumb?.thumbnailBase64) {
+        thumbnailBase64 = agentThumb.thumbnailBase64;
+        log('🖼️', `Thumbnail gerada pelo agente ${agentThumb.provider}.`);
+      }
     } catch (err) {
-      log('⚠️', `Thumbnail de corte do vídeo falhou (${err.message}) — tentando o método antigo (imagem do Gemini)`);
+      log('⚠️', `Thumbnail pelo agente falhou (${err.message}) — seguindo para o corte do vídeo.`);
+    }
+
+    // 2º: corte do vídeo renderizado (sem cota de imagem).
+    if (!thumbnailBase64) {
       try {
-        const thumbResult = await stepThumbnail(idea.topic, script, data);
-        thumbnailBase64 = thumbResult?.thumbnailBase64 || null;
-      } catch {
-        log('⚠️', 'Thumbnail não gerada — o YouTube usará um quadro do vídeo');
+        const frameThumb = await withStepTimeout(
+          buildThumbnailFromFrame(renderResult.videoPath, videoTitle, data, script, renderResult.tmpDir),
+          90_000,
+          'thumbnail_from_frame',
+        );
+        thumbnailBase64 = frameThumb.thumbnailBase64 || null;
+        log('🖼️', `Thumbnail de corte do vídeo pronta: "${frameThumb.clickbaitText}"`);
+      } catch (err) {
+        log('⚠️', `Thumbnail de corte do vídeo falhou (${err.message}) — tentando o método antigo (imagem do Gemini)`);
+        try {
+          const thumbResult = await stepThumbnail(idea.topic, script, data);
+          thumbnailBase64 = thumbResult?.thumbnailBase64 || null;
+        } catch {
+          log('⚠️', 'Thumbnail não gerada — o YouTube usará um quadro do vídeo');
+        }
       }
     }
     if (thumbnailBase64) {

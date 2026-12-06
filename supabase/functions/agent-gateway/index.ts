@@ -15,7 +15,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 const BUCKET = 'agent-renders'
 const MAX_PAYLOAD_BYTES = 1024 * 1024
 const ALLOWED_KINDS = ['opencode', 'hermes', 'custom']
-const ALLOWED_STAGES = ['full', 'voice', 'images', 'render']
+const ALLOWED_STAGES = ['full', 'voice', 'images', 'render', 'thumbnail']
 
 const getCorsHeaders = (req: Request) => {
   const origin = req.headers.get('origin') ?? ''
@@ -189,8 +189,11 @@ serve(async (req) => {
         if (action === 'agent_complete') {
           const result = body.result && typeof body.result === 'object' ? body.result : {}
           const videoPath = String(result.video_path || '')
-          if (!videoPath) return json({ error: 'result.video_path obrigatorio' }, 400, CORS)
-          if (!videoPath.startsWith(userEmail + '/')) return json({ error: 'video_path fora da pasta do usuario' }, 403, CORS)
+          const thumbPath = String(result.thumbnail_path || '')
+          // Jobs de thumbnail entregam só a imagem; os demais exigem o vídeo.
+          const primaryPath = videoPath || thumbPath
+          if (!primaryPath) return json({ error: 'result.video_path (ou thumbnail_path) obrigatorio' }, 400, CORS)
+          if (!primaryPath.startsWith(userEmail + '/')) return json({ error: 'path fora da pasta do usuario' }, 403, CORS)
           const { data: updated } = await admin.from('agent_jobs').update({
             status: 'succeeded', progress: 100, progress_message: 'Video pronto',
             result, error: null, finished_at: now, lease_until: null, updated_at: now,
@@ -200,23 +203,25 @@ serve(async (req) => {
           }
           await admin.from('agent_job_events').insert({
             job_id: jobId, agent_id: agentId, level: 'success',
-            message: 'Job concluido: ' + videoPath,
+            message: 'Job concluido: ' + primaryPath,
           })
           return json({ ok: true, job_id: jobId }, 200, CORS)
         }
 
         if (action === 'agent_fail') {
-          if (job.status === 'canceled') return json({ ok: false, canceled: true }, 200, CORS)
           const message = String(body.error || 'Falha no agente').slice(0, 2000)
           const attempts = Number(job.attempts) || 0
           const maxAttempts = Number(job.max_attempts) || 3
           const retry = attempts < maxAttempts
-          await admin.from('agent_jobs').update({
+          const { data: updated } = await admin.from('agent_jobs').update({
             status: retry ? 'queued' : 'failed',
             error: message, lease_until: null,
             finished_at: retry ? null : now,
             progress_message: message, updated_at: now,
-          }).eq('id', jobId)
+          }).eq('id', jobId).in('status', ['claimed', 'running']).select('id')
+          if (!updated || updated.length === 0) {
+            return json({ ok: false, canceled: true }, 200, CORS)
+          }
           await admin.from('agent_job_events').insert({
             job_id: jobId, agent_id: agentId, level: retry ? 'warn' : 'error',
             message: (retry ? 'Falha (nova tentativa agendada): ' : 'Falha definitiva: ') + message,

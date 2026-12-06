@@ -63,6 +63,18 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
 
+      # Vigia da automação: pg_cron do Supabase dispara o workflow do GitHub
+      # a cada 10 min (o schedule do GitHub é imprevisível). Idempotente.
+      - name: Apply dispatch cron SQL
+        run: |
+          if [ -n "$SUPABASE_DB_URL" ] && command -v psql >/dev/null 2>&1; then
+            psql "$SUPABASE_DB_URL" -f supabase/dispatch_cron.sql
+          else
+            echo "Skipping dispatch cron SQL (SUPABASE_DB_URL or psql unavailable)."
+          fi
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+
       - name: Set Edge Function secrets
         run: |
           supabase secrets set --yes \

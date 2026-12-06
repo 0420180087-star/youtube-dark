@@ -54,6 +54,7 @@ const OUTPUT_SPECS = {
   render: { file: 'video.mp4', mime: 'video/mp4', label: 'video MP4 montado' },
   voice: { file: 'voice.mp3', mime: 'audio/mpeg', label: 'audio da narracao' },
   images: { file: 'images.zip', mime: 'application/zip', label: 'pacote de imagens' },
+  thumbnail: { file: 'thumbnail.jpg', mime: 'image/jpeg', label: 'thumbnail 1280x720' },
 };
 
 const outputSpec = (stage) => OUTPUT_SPECS[stage] || OUTPUT_SPECS.full;
@@ -145,6 +146,16 @@ function buildTaskMarkdown(job, outFile, spec) {
     'O arquivo precisa existir nesse caminho quando o comando terminar.',
     '',
   );
+  if (job.stage === 'thumbnail') {
+    lines.push(
+      '## Thumbnail (somente a capa)',
+      '',
+      'Gere uma imagem 1280x720 (16:9) com o gancho do video em texto curto e legivel,',
+      'alto contraste e estilo clickbait. Nao gere video nesta etapa.',
+      'Salve em: ' + outFile,
+      '',
+    );
+  }
   if (job.stage === 'full' || job.stage === 'render' || !job.stage) {
     lines.push(
       '## Thumbnail (obrigatoria)',
@@ -301,9 +312,11 @@ async function processJob(job) {
     const uploaded = await uploadAsset(job.id, outFile, spec);
 
     // Thumbnail gerada pelo agente (full/render) — o agent-publish aplica no
-    // YouTube antes de apagar o arquivo do bucket.
-    let thumbnailPath = null;
-    if (job.stage === 'full' || job.stage === 'render' || !job.stage) {
+    // YouTube antes de apagar o arquivo do bucket. No stage 'thumbnail' o
+    // proprio arquivo principal JA E a capa.
+    const isThumbnailJob = job.stage === 'thumbnail';
+    let thumbnailPath = isThumbnailJob ? uploaded.path : null;
+    if (!isThumbnailJob && (job.stage === 'full' || job.stage === 'render' || !job.stage)) {
       const thumbFile = findThumbnail(outDir);
       if (thumbFile) {
         const ext = path.extname(thumbFile).toLowerCase();
@@ -319,7 +332,7 @@ async function processJob(job) {
     await api('agent_complete', {
       job_id: job.id,
       result: {
-        video_path: uploaded.path,
+        video_path: isThumbnailJob ? null : uploaded.path,
         thumbnail_path: thumbnailPath,
         asset_path: uploaded.path,
         asset_kind: job.stage || 'full',
