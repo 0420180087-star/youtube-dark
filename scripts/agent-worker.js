@@ -6,9 +6,10 @@
  *   1. puxa um job da fila (agent-gateway) com a chave dsk_...;
  *   2. escreve o material do job em .agent-jobs/<job_id>/ (job.json,
  *      script.json e agent-task.md);
- *   3. chama o agente local para gerar o MP4 (ou espera o arquivo aparecer);
- *   4. envia o MP4 pelo URL assinado e completa o job;
- *   5. o workflow agent-publish publica no YouTube e apaga o arquivo.
+ *   3. chama o agente local para gerar a saida (ou espera o arquivo aparecer);
+ *   4. envia a saida pelo URL assinado e completa o job;
+ *   5. o workflow agent-publish publica no YouTube (etapas full/render) e
+ *      apaga o arquivo.
  *
  * Uso:
  *   DSK_GATEWAY=https://<projeto>.supabase.co/functions/v1/agent-gateway
@@ -24,7 +25,10 @@
  *   DSK_ONCE=1       processa no maximo um job e sai
  *
  * Sem DSK_RENDER_CMD o worker entra em modo assistido: prepara a pasta,
- * imprime o que fazer e espera o arquivo .agent-jobs/<job>/output/video.mp4.
+ * imprime o que fazer e espera o arquivo .agent-jobs/<job>/output/<saida>.
+ *
+ * A saida depende da etapa escolhida no painel:
+ *   full/render -> video.mp4 | voice -> voice.mp3 | images -> images.zip
  */
 import fs from 'fs';
 import path from 'path';
@@ -37,6 +41,27 @@ const LEASE_SECONDS = Math.max(300, Number(process.env.DSK_LEASE_SECONDS) || 180
 const WORKDIR = path.resolve(process.env.DSK_WORKDIR || '.agent-jobs');
 const RENDER_CMD = (process.env.DSK_RENDER_CMD || '').trim();
 const ONCE = process.env.DSK_ONCE === '1';
+
+const DEFAULT_FORMAT = 'Landscape 16:9';
+const FORMAT_SPECS = {
+  'Landscape 16:9': { orientation: 'horizontal', resolution: '1920x1080', aspect_ratio: '16:9' },
+  'Portrait 9:16 (Shorts)': { orientation: 'vertical', resolution: '1080x1920', aspect_ratio: '9:16' },
+  'Square 1:1': { orientation: 'quadrado', resolution: '1080x1080', aspect_ratio: '1:1' },
+};
+
+const OUTPUT_SPECS = {
+  full: { file: 'video.mp4', mime: 'video/mp4', label: 'video MP4 final' },
+  render: { file: 'video.mp4', mime: 'video/mp4', label: 'video MP4 montado' },
+  voice: { file: 'voice.mp3', mime: 'audio/mpeg', label: 'audio da narracao' },
+  images: { file: 'images.zip', mime: 'application/zip', label: 'pacote de imagens' },
+};
+
+const outputSpec = (stage) => OUTPUT_SPECS[stage] || OUTPUT_SPECS.full;
+
+const resolveFormat = (videoFormat, projectFormat) => {
+  const label = videoFormat || projectFormat || DEFAULT_FORMAT;
+  return { label, ...(FORMAT_SPECS[label] || FORMAT_SPECS[DEFAULT_FORMAT]) };
+};
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (...args) => console.log(new Date().toISOString().slice(11, 19), ...args);
@@ -71,41 +96,66 @@ function writeJson(file, value) {
   fs.writeFileSync(file, JSON.stringify(value, null, 2));
 }
 
-function buildTaskMarkdown(job, outFile) {
+function buildTaskMarkdown(job, outFile, spec) {
   const payload = job.payload || {};
   const project = payload.project || {};
   const video = payload.video || {};
   const script = payload.script || {};
+  const instructions = payload.instructions || {};
   const segments = Array.isArray(script.segments) ? script.segments : [];
+  const fmt = resolveFormat((payload.format && payload.format.label) || video.format, project.format);
+  const pacing = project.visual_pacing || {};
+  const mix = project.visual_source_mix || {};
+  const oneLine = (value) => String(value).replace(/\s+/g, ' ').trim();
+
   const lines = [
     '# Tarefa de render (DarkStream)',
     '',
     'Projeto: ' + (project.title || job.project_id),
+  ];
+  if (project.description) lines.push('Descricao do projeto: ' + oneLine(project.description));
+  lines.push(
     'Video: ' + (video.title || job.video_id || '(sem id)'),
-    'Formato: ' + (video.format || project.format || 'vertical 1080x1920'),
+    'Etapa: ' + (job.stage || 'full') + ' (' + spec.label + ')',
+    'Formato: ' + fmt.resolution + ' (' + fmt.aspect_ratio + ', ' + fmt.orientation + ')',
     'Duracao alvo: ' + (video.target_duration || project.default_duration || '15 min'),
     'Idioma: ' + (project.language || 'pt-BR'),
     'Tom: ' + (project.default_tone || 'documental'),
     'Voz: ' + (project.default_voice || 'padrao'),
+    'Velocidade da narracao: ' + (project.narration_speed ? project.narration_speed + 'x' : 'padrao'),
+    'Duracao maxima por midia: ' + (project.max_media_duration_seconds ? project.max_media_duration_seconds + 's' : 'padrao'),
+    'Ritmo visual: ' + (pacing.minImagesPer5Sec != null && pacing.maxImagesPer5Sec != null
+      ? pacing.minImagesPer5Sec + '-' + pacing.maxImagesPer5Sec + ' imagens a cada 5s'
+      : 'padrao') + (pacing.style ? ' (estilo ' + pacing.style + ')' : ''),
+    'Mix de fontes visuais: ' + (mix.geminiPercentage != null
+      ? mix.geminiPercentage + '% Gemini / ' + mix.pexelsPercentage + '% Pexels'
+      : 'padrao'),
+  );
+  if (video.specific_context) lines.push('Contexto especifico do video: ' + oneLine(video.specific_context));
+
+  lines.push(
     '',
     '## Saida obrigatoria',
     '',
-    'Salve o MP4 final em:',
+    'Salve ' + spec.label + ' em:',
     '',
     '    ' + outFile,
     '',
+    'Tipo de arquivo: ' + spec.mime + '.',
     'O arquivo precisa existir nesse caminho quando o comando terminar.',
-    'Nao publique no YouTube: o workflow agent-publish faz isso.',
+    'Nao publique no YouTube: o workflow agent-publish faz isso (somente etapas full/render).',
     '',
-    '## Roteiro',
-    '',
-  ];
+  );
+  if (instructions.goal) {
+    lines.push('## Instrucoes da plataforma', '', String(instructions.goal), '');
+  }
+  lines.push('## Roteiro', '');
   if (segments.length === 0) {
     lines.push('(sem segmentos no payload — use script.json)');
   } else {
     segments.forEach((seg, index) => {
       lines.push('### Cena ' + (index + 1) + (seg.sectionTitle ? ' — ' + seg.sectionTitle : ''));
-      if (seg.narratorText) lines.push('Narracao: ' + String(seg.narratorText).replace(/\s+/g, ' ').trim());
+      if (seg.narratorText) lines.push('Narracao: ' + oneLine(seg.narratorText));
       if (Array.isArray(seg.visualDescriptions) && seg.visualDescriptions.length) {
         lines.push('Visuais: ' + seg.visualDescriptions.join(' | '));
       }
@@ -161,15 +211,15 @@ function absoluteSignedUrl(value) {
   return raw;
 }
 
-async function uploadVideo(jobId, outFile) {
-  const ticket = await api('agent_upload_url', { job_id: jobId, filename: 'video.mp4' });
+async function uploadAsset(jobId, outFile, spec) {
+  const ticket = await api('agent_upload_url', { job_id: jobId, filename: spec.file });
   const signed = absoluteSignedUrl(ticket.signed_url);
   const size = fs.statSync(outFile).size;
-  log('Enviando MP4 (' + (size / 1024 / 1024).toFixed(1) + ' MB)...');
+  log('Enviando ' + spec.label + ' (' + (size / 1024 / 1024).toFixed(1) + ' MB)...');
   const res = await fetch(signed, {
     method: 'PUT',
     headers: {
-      'Content-Type': 'video/mp4',
+      'Content-Type': spec.mime,
       'Content-Length': String(size),
       'x-upsert': 'false',
     },
@@ -179,7 +229,7 @@ async function uploadVideo(jobId, outFile) {
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    throw new Error('Upload do MP4 falhou: HTTP ' + res.status + ' ' + detail.slice(0, 300));
+    throw new Error('Upload de ' + spec.file + ' falhou: HTTP ' + res.status + ' ' + detail.slice(0, 300));
   }
   return { path: ticket.path, size };
 }
@@ -187,12 +237,13 @@ async function uploadVideo(jobId, outFile) {
 async function processJob(job) {
   const jobDir = path.join(WORKDIR, job.id);
   const outDir = path.join(jobDir, 'output');
-  const outFile = path.join(outDir, 'video.mp4');
+  const spec = outputSpec(job.stage);
+  const outFile = path.join(outDir, spec.file);
   fs.mkdirSync(outDir, { recursive: true });
 
   writeJson(path.join(jobDir, 'job.json'), job.payload || {});
   writeJson(path.join(jobDir, 'script.json'), (job.payload && job.payload.script) || {});
-  fs.writeFileSync(path.join(jobDir, 'agent-task.md'), buildTaskMarkdown(job, outFile));
+  fs.writeFileSync(path.join(jobDir, 'agent-task.md'), buildTaskMarkdown(job, outFile, spec));
 
   log('Job ' + job.id.slice(0, 8) + ' (' + job.stage + ') preparado em ' + jobDir);
 
@@ -204,29 +255,34 @@ async function processJob(job) {
   }, 60_000);
 
   try {
-    await api('agent_progress', { job_id: job.id, progress: 5, message: 'Job recebido pelo agente local' });
+    await api('agent_progress', { job_id: job.id, progress: 5, message: 'Job recebido pelo agente local' })
+      .then((r) => { if (r && r.canceled) canceled = true; });
+    if (canceled) throw Object.assign(new Error('Job cancelado pelo dono'), { canceled: true });
 
     if (RENDER_CMD) {
       await runCommand(RENDER_CMD, jobDir, outFile);
     } else {
       log('Modo assistido: rode seu agente apontando para', jobDir);
-      log('O video deve ser salvo em', outFile);
+      log('A saida (' + spec.label + ') deve ser salva em', outFile);
       const deadline = Date.now() + Math.max(60, LEASE_SECONDS - 180) * 1000;
       await waitForOutput(outFile, deadline, () => canceled);
     }
 
     if (canceled) throw Object.assign(new Error('Job cancelado pelo dono'), { canceled: true });
     if (!fs.existsSync(outFile)) throw new Error('O agente nao gerou ' + outFile);
-    if (fs.statSync(outFile).size === 0) throw new Error('O MP4 gerado esta vazio');
+    if (fs.statSync(outFile).size === 0) throw new Error('O arquivo gerado esta vazio: ' + outFile);
 
-    await api('agent_progress', { job_id: job.id, progress: 80, message: 'Enviando video renderizado' });
-    const uploaded = await uploadVideo(job.id, outFile);
+    const uploading = await api('agent_progress', { job_id: job.id, progress: 80, message: 'Enviando ' + spec.label });
+    if (uploading && uploading.canceled) throw Object.assign(new Error('Job cancelado pelo dono'), { canceled: true });
+    const uploaded = await uploadAsset(job.id, outFile, spec);
     await api('agent_complete', {
       job_id: job.id,
       result: {
         video_path: uploaded.path,
+        asset_path: uploaded.path,
+        asset_kind: job.stage || 'full',
         size_bytes: uploaded.size,
-        mime_type: 'video/mp4',
+        mime_type: spec.mime,
         worker: 'agent-worker',
         finished_by: process.env.DSK_AGENT_NAME || null,
       },

@@ -115,6 +115,47 @@ async function downloadToFile(bucketPath, filePath) {
   return buffer.length;
 }
 
+function thumbnailBufferFromDataUrl(value) {
+  const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(value);
+  if (!match) return null;
+  return match[2]
+    ? Buffer.from(match[3], 'base64')
+    : Buffer.from(decodeURIComponent(match[3]), 'utf8');
+}
+
+/**
+ * Capa da publicacao: usa a thumbnail que o agente devolveu ao bucket; se ele
+ * nao mandou nenhuma, aproveita a thumbnail que a plataforma ja gerou para o
+ * video (data URL ou http). Sem isso a capa do projeto se perdia quando o
+ * render vinha de um agente local.
+ */
+async function resolveThumbnailBase64(job, video, tmpDir) {
+  const thumbPath = String(job.result?.thumbnail_path || '');
+  if (thumbPath) {
+    const localThumb = path.join(tmpDir, 'thumbnail.jpg');
+    await downloadToFile(thumbPath, localThumb);
+    return fs.readFileSync(localThumb).toString('base64');
+  }
+
+  const source = String(video.thumbnailUrl || '');
+  if (!source) return null;
+  if (source.startsWith('data:')) {
+    const buffer = thumbnailBufferFromDataUrl(source);
+    if (!buffer || buffer.length === 0) {
+      log('Thumbnail do projeto em data URL invalida; seguindo sem capa.');
+      return null;
+    }
+    return buffer.toString('base64');
+  }
+  if (/^https?:\/\//i.test(source)) {
+    const res = await fetch(source);
+    if (!res.ok) throw new Error('Falha ao baixar a thumbnail do projeto: HTTP ' + res.status);
+    return Buffer.from(await res.arrayBuffer()).toString('base64');
+  }
+  log('Thumbnail do projeto em formato nao suportado; seguindo sem capa.');
+  return null;
+}
+
 async function publishOne(job) {
   const attempts = Number(job.result?.publish_attempts || 0);
   if (attempts >= MAX_PUBLISH_ATTEMPTS) {
@@ -174,13 +215,8 @@ async function publishOne(job) {
     const size = await downloadToFile(videoPath, localVideo);
     log('Baixado ' + (size / 1024 / 1024).toFixed(1) + ' MB de ' + videoPath);
 
-    let thumbnailBase64 = null;
-    const thumbPath = String(job.result?.thumbnail_path || '');
-    if (thumbPath) {
-      const localThumb = path.join(tmpDir, 'thumbnail.jpg');
-      await downloadToFile(thumbPath, localThumb);
-      thumbnailBase64 = fs.readFileSync(localThumb).toString('base64');
-    }
+    const thumbnailBase64 = await resolveThumbnailBase64(job, video, tmpDir);
+    if (thumbnailBase64) log('Thumbnail pronta para aplicar (' + (thumbnailBase64.length / 1024).toFixed(0) + ' KB base64).');
 
     const accessToken = await refreshAccessToken(YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, refreshToken);
     const metadata = video.videoMetadata || fallbackMetadata(video, data);
@@ -218,7 +254,8 @@ async function publishOne(job) {
     if (jobError) throw new Error('Falha ao marcar o job como publicado: ' + jobError.message);
 
     await supabase.storage.from(BUCKET).remove([videoPath]);
-    if (thumbPath) await supabase.storage.from(BUCKET).remove([thumbPath]);
+    const uploadedThumbPath = String(job.result?.thumbnail_path || '');
+    if (uploadedThumbPath) await supabase.storage.from(BUCKET).remove([uploadedThumbPath]);
 
     await logEvent(job.id, 'success', 'Publicado no YouTube: ' + uploaded.videoUrl + ' (MP4 apagado do bucket)');
     await logAutopilot({
@@ -242,6 +279,9 @@ async function main() {
     .select('*')
     .eq('status', 'succeeded')
     .is('published_at', null)
+    // So etapas finais viram video no YouTube. Voz/imagens sao insumos que o
+    // usuario baixa pelo painel; publicar esses arquivos quebraria o canal.
+    .in('stage', ['full', 'render'])
     .order('created_at', { ascending: true })
     .limit(MAX_PER_RUN);
 
