@@ -171,7 +171,7 @@ export const LocalAgentsPanel: React.FC = () => {
           specific_context: video.specificContext || null,
         },
         script: video.script,
-        script_text: (video.script.segments || []).map((s) => s.text).join('\n\n'),
+        script_text: (video.script.segments || []).map((s) => s.narratorText).join('\n\n'),
         instructions: {
           goal: 'Gerar o video completo (voz, imagens e montagem) e devolver um MP4 vertical 1080x1920.',
           output: 'Enviar o MP4 pelo agent_upload_url e completar com agent_complete.',
