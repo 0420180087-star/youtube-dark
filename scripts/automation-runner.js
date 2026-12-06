@@ -376,7 +376,7 @@ async function consumeKeyDrops(privateKey) {
         const empty = !cur?.gemini_api_keys?.length;
         if (!(empty && owned?.length)) {
           throw new Error(tokenExpired
-            ? 'sessão do login expirou antes da automação rodar — salve de novo em Configurações'
+            ? 'sessão do login expirou antes da automação rodar — em Configurações clique em "Entrar novamente e sincronizar" e salve de novo'
             : 'pacote sem sessão de login — saia e entre de novo no app e salve');
         }
       }
