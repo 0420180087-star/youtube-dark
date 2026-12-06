@@ -37,7 +37,7 @@ jobs:
         # garante que ela rode uma unica vez.
         run: cp supabase/agent_gateway.sql supabase/migrations/006_agent_gateway.sql
       - name: Run database migrations
-        run: supabase db push --include-all --remote
+        run: supabase db push --include-all --remote --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
 
