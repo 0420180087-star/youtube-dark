@@ -92,3 +92,9 @@ Se o Google **revogar** o refresh token (usuário removeu o acesso, ou app em mo
 ## Diagnóstico
 
 A aba **Calendário & Automação** mostra o card **Saúde da Automação** com: schema OK, chaves presentes, status do token do YouTube e último sinal do runner headless. Comece o troubleshooting sempre por ali.
+
+---
+
+## Sessão do login expirada (chaves não chegam à automação)
+
+O token do **login** (Google) vale ~1h. O app renova sozinho ao abrir e antes de salvar as chaves; se a automação mostrar *"sessão do login expirou antes da automação rodar"*, recarregue o app e salve de novo — não é preciso desconectar o YouTube nem reconectar o canal. Se o navegador bloquear a renovação silenciosa, use **"Entrar novamente e sincronizar"** em Configurações.
