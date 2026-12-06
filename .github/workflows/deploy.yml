@@ -31,6 +31,11 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
 
+      - name: Preparar migration 006 (agentes)
+        # supabase/agent_gateway.sql e a fonte unica do schema dos agentes.
+        # A copia vira a migration 006 do db push; o historico do Supabase
+        # garante que ela rode uma unica vez.
+        run: cp supabase/agent_gateway.sql supabase/migrations/006_agent_gateway.sql
       - name: Run database migrations
         run: supabase db push --include-all --remote
         env:
