@@ -126,7 +126,7 @@ async function postAgent(action: string, payload: Record<string, unknown>, token
 async function callAgent<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   if (!FUNCTIONS_URL) throw new Error('VITE_SUPABASE_URL nao configurado');
   const appEmail = await getAppEmail();
-  let body2 = { ...payload, expected_email: appEmail || undefined };
+  const body2 = { ...payload, expected_email: appEmail || undefined };
   let token = await getGoogleToken();
   if (token && !(await isTokenFresh(token))) token = await renewGoogleToken(false, appEmail || undefined);
   if (!token) token = await renewGoogleToken(false, appEmail || undefined);
