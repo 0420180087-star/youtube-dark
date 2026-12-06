@@ -1442,6 +1442,7 @@ async function stepVisuals(script, projectData, existingScenes, segmentSeconds, 
     projectData.channelTheme,
     0,
     VISUAL_MAX_SLOTS_TOTAL,
+    projectData.visualPacing,
   );
 
   const total = slots.length;

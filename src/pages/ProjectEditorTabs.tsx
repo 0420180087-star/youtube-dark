@@ -25,19 +25,6 @@ import {
 } from 'lucide-react';
 import { Project, Video as VideoType, VisualEffect } from '../types';
 
-// ── Local helpers (preview-only, not for render) ──────────────────────────────
-
-const applyVisualFilter = (
-  ctx: CanvasRenderingContext2D,
-  filterType: 'none' | 'bw' | 'high-contrast' | 'sepia' | 'saturate'
-) => {
-  if (filterType === 'none') { ctx.filter = 'none'; return; }
-  if (filterType === 'saturate') ctx.filter = 'saturate(150%) contrast(1.1)';
-  else if (filterType === 'bw') ctx.filter = 'grayscale(100%) contrast(1.2)';
-  else if (filterType === 'high-contrast') ctx.filter = 'contrast(1.5) saturate(1.2)';
-  else if (filterType === 'sepia') ctx.filter = 'sepia(0.8) contrast(1.1)';
-};
-
 const formatTime = (seconds: number) => {
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);

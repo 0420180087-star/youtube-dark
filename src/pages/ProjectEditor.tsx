@@ -476,7 +476,7 @@ export const ProjectEditor: React.FC = () => {
               const end = index + 1 < segs.length ? segmentStarts[index + 1] : totDur;
               return Math.max(1, end - segmentStarts[index]);
           });
-          const slots: VisualSlotSpec[] = buildVisualSlotPlan(segs, segmentStarts, segmentDurations, maxMediaDur, project?.channelTheme);
+          const slots: VisualSlotSpec[] = buildVisualSlotPlan(segs, segmentStarts, segmentDurations, maxMediaDur, project?.channelTheme, 0, 500, project?.visualPacing);
           const slotExisting: (VisualScene | null)[] = slots.map(slot =>
               priorScenes.find(scene => scene.segmentIndex === slot.segmentIndex && Math.abs(scene.startTime - slot.startTime) < 0.05) || null
           );
@@ -904,7 +904,7 @@ export const ProjectEditor: React.FC = () => {
           }
 
           const maxMediaDur = Math.max(2, project?.maxMediaDurationSeconds ?? 6);
-          const slots: VisualSlotSpec[] = buildVisualSlotPlan([segment], [startTime], [totalDuration], maxMediaDur, project?.channelTheme, idx);
+          const slots: VisualSlotSpec[] = buildVisualSlotPlan([segment], [startTime], [totalDuration], maxMediaDur, project?.channelTheme, idx, 500, project?.visualPacing);
 
           const singleUsedIds = collectPexelsIds(newScenes);
           const resolvedScenes: VisualScene[] = [];

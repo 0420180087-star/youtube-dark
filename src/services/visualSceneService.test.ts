@@ -26,4 +26,26 @@ describe('shared visual slot planning', () => {
     expect(prompt).toContain('archival engraving');
     expect(prompt).toContain('avoid modern luxury interiors');
   });
+
+  it('uses the configured image-rate range and style to change pacing consistently', () => {
+    const segments = [{
+      sectionTitle: 'A new idea', narratorText: 'A clear explanation.', visualDescriptions: ['A person opening an old book'], estimatedDuration: 10,
+    }];
+    const staticSlots = buildVisualSlotPlan(segments, [0], [10], 6, 'education', 0, 500, {
+      minImagesPer5Sec: 1, maxImagesPer5Sec: 2, style: 'static',
+    });
+    const fastSlots = buildVisualSlotPlan(segments, [0], [10], 6, 'education', 0, 500, {
+      minImagesPer5Sec: 1, maxImagesPer5Sec: 2, style: 'fast-cuts',
+    });
+    const timeLimitedSlots = buildVisualSlotPlan(segments, [0], [10], 2, 'education', 0, 500, {
+      minImagesPer5Sec: 1, maxImagesPer5Sec: 2, style: 'static',
+    });
+
+    expect(staticSlots).toHaveLength(2);
+    expect(fastSlots).toHaveLength(4);
+    expect(fastSlots[0]?.prompt).toContain('energetic, clearly distinct shots');
+    expect(fastSlots.every((slot) => slot.duration <= 2.5)).toBe(true);
+    expect(timeLimitedSlots).toHaveLength(5);
+    expect(timeLimitedSlots.every((slot) => slot.duration <= 2)).toBe(true);
+  });
 });

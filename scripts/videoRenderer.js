@@ -21,6 +21,9 @@ export const CROSSFADE_SECONDS = 0;
 // (narração + folga), e o `-shortest` do mix encerra no fim do áudio.
 const NARRATION_TAIL_SECONDS = 0.25;
 
+export const getClipDuration = (visual, segment) =>
+  Math.max(0.5, Number(visual?.duration) || Number(segment?.estimatedDuration) || 5);
+
 // ─── Download file with retries and validation ───────────────────────────────
 export async function downloadFile(url, destPath, retries = 3) {
   if (/^data:/i.test(url)) {
@@ -357,11 +360,7 @@ export async function renderVideo({ visuals, segments, audioBase64, audioMimeTyp
   const resolvedClips = [];
   const pendingIndexes = []; // failed with no earlier clip to borrow from yet
 
-  const clipDuration = (i) => {
-    const visual = visuals[i];
-    const segment = segments[i] || segments[segments.length - 1] || {};
-    return Math.max(2, Number(visual?.duration) || Number(segment?.estimatedDuration) || 5);
-  };
+  const clipDuration = (i) => getClipDuration(visuals[i], segments[i] || segments[segments.length - 1] || {});
 
   // Keep clip durations equal to the shared slot plan; hard cuts do not consume timeline.
   const renderedDuration = (i) => clipDuration(i) + (i < visuals.length - 1 ? CROSSFADE_SECONDS : 0);

@@ -1,4 +1,4 @@
-import { ScriptSegment, VideoFormat, VisualScene } from '../types';
+import { ScriptSegment, VideoFormat, VisualPacingSettings, VisualPacingStyle, VisualScene } from '../types';
 
 const SLOT_VARIATIONS = [
   'wide establishing shot',
@@ -10,6 +10,17 @@ const SLOT_VARIATIONS = [
   'environment texture shot',
   'high-energy transition shot',
 ];
+
+const VISUAL_STYLE_GUIDANCE: Record<VisualPacingStyle, string> = {
+  static: 'Static visual style: composed stable frames, restrained movement, and longer holds on important subjects.',
+  dynamic: 'Dynamic visual style: vary shot size and motion naturally while keeping every image tied to the narration.',
+  'fast-cuts': 'Fast-cuts visual style: use energetic, clearly distinct shots and visible changes in action or composition.',
+  cinematic: 'Cinematic visual style: purposeful composition, depth, dramatic but natural lighting, and controlled camera motion.',
+  minimalist: 'Minimalist visual style: clean composition, few objects, and deliberate negative space.',
+  surreal: 'Surreal visual style: symbolic, dreamlike imagery while keeping the main subject recognizable.',
+  vintage: 'Vintage visual style: archival textures, period-appropriate detail, and restrained aged-film character.',
+  cyberpunk: 'Cyberpunk visual style: futuristic urban details, high-contrast night scenes, and neon accents.',
+};
 
 const cleanText = (value?: string) => (value || '').replace(/\s+/g, ' ').trim();
 
@@ -41,6 +52,7 @@ export const buildSlotVisualPrompt = (
   slotIndex: number,
   totalSlots: number,
   channelTheme?: string,
+  visualStyle: VisualPacingStyle = 'dynamic',
 ): string => {
   const variation = SLOT_VARIATIONS[(segmentIndex + slotIndex) % SLOT_VARIATIONS.length];
   const narratorContext = cleanText(segment.narratorText).slice(0, 220);
@@ -49,6 +61,7 @@ export const buildSlotVisualPrompt = (
 
   return [
     cleanText(basePrompt) || section,
+    VISUAL_STYLE_GUIDANCE[visualStyle],
     `section: ${section}`,
     channelTheme ? `topic: ${cleanText(channelTheme)}` : '',
     narratorContext ? `story context: ${narratorContext}` : '',
@@ -77,8 +90,12 @@ export const buildVisualSlotPlan = (
   channelTheme?: string,
   segmentIndexOffset = 0,
   maxTotalSlots = 500,
+  visualPacing?: VisualPacingSettings,
 ): PlannedVisualSlot[] => {
   const maxDuration = Math.max(2, Number(maxMediaDurationSeconds) || 6);
+  const minImagesPer5Sec = Math.max(1, Math.min(10, Math.round(Number(visualPacing?.minImagesPer5Sec) || 1)));
+  const maxImagesPer5Sec = Math.max(minImagesPer5Sec, Math.min(10, Math.round(Number(visualPacing?.maxImagesPer5Sec) || 2)));
+  const visualStyle = visualPacing?.style || 'dynamic';
   const slots: PlannedVisualSlot[] = [];
 
   for (let index = 0; index < segments.length && slots.length < maxTotalSlots; index++) {
@@ -86,7 +103,15 @@ export const buildVisualSlotPlan = (
     const prompts = getSegmentVisualPrompts(segment);
     const start = Math.max(0, Number(segmentStarts[index]) || 0);
     const duration = Math.max(0.5, Number(segmentDurations[index]) || Number(segment.estimatedDuration) || 5);
-    const slotCount = Math.max(1, prompts.length, Math.ceil(duration / maxDuration));
+    const mediaLimitCount = Math.ceil(duration / maxDuration);
+    const minCount = Math.max(1, mediaLimitCount, Math.ceil(duration * minImagesPer5Sec / 5));
+    const maxCount = Math.max(minCount, mediaLimitCount, Math.ceil(duration * maxImagesPer5Sec / 5));
+    const balancedCount = Math.max(prompts.length, mediaLimitCount, minCount);
+    const slotCount = visualStyle === 'fast-cuts'
+      ? maxCount
+      : visualStyle === 'static' || visualStyle === 'minimalist'
+        ? minCount
+        : Math.min(maxCount, balancedCount);
     const slotDuration = duration / slotCount;
     const absoluteSegmentIndex = index + segmentIndexOffset;
 
@@ -95,7 +120,7 @@ export const buildVisualSlotPlan = (
       slots.push({
         segmentIndex: absoluteSegmentIndex,
         slotInSegment: slotIndex,
-        prompt: buildSlotVisualPrompt(segment, basePrompt, absoluteSegmentIndex, slotIndex, slotCount, channelTheme),
+        prompt: buildSlotVisualPrompt(segment, basePrompt, absoluteSegmentIndex, slotIndex, slotCount, channelTheme, visualStyle),
         narratorText: segment.narratorText || basePrompt,
         sectionTitle: segment.sectionTitle || `Section ${absoluteSegmentIndex + 1}`,
         startTime: start + slotIndex * slotDuration,

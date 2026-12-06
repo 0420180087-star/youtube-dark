@@ -300,7 +300,7 @@ export async function stepGenerateVisuals(
     return Math.max(0.5, end - start);
   });
   const slots: VisualSlotSpec[] = buildVisualSlotPlan(
-    script.segments, segmentStarts, segmentDurations, MAX_MEDIA_DUR, project.channelTheme, 0, MAX_SLOTS_TOTAL,
+    script.segments, segmentStarts, segmentDurations, MAX_MEDIA_DUR, project.channelTheme, 0, MAX_SLOTS_TOTAL, project.visualPacing,
   );
 
   // On a resumed video the slot plan is deterministic from script/timestamps,
