@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Worker dos agentes locais (jobs, roteiros e renders ficam aqui)
+.agent-jobs/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

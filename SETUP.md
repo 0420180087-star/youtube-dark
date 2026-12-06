@@ -8,9 +8,9 @@ Depois destes 4 passos (≈10 min, feitos **uma única vez**), o sistema cria e 
 
 1. Abra o **SQL Editor** no painel do Supabase.
 2. Copie o conteúdo **inteiro** de [`supabase/bootstrap.sql`](supabase/bootstrap.sql) e execute.
-3. **Opcional — agentes locais (OpenCode/Hermes):** rode também [`supabase/agent_gateway.sql`](supabase/agent_gateway.sql). Ele cria as chaves de API, a fila de jobs e o bucket privado `agent-renders`. Sem este passo o painel "Agentes locais" em Configurações mostra erro ao criar chave.
+3. **Agentes locais (OpenCode/Hermes):** não precisa rodar SQL à mão. O deploy copia [`supabase/agent_gateway.sql`](supabase/agent_gateway.sql) para `supabase/migrations/006_agent_gateway.sql` e aplica com `supabase db push` a cada push na `main`. Em um projeto novo, sem CI, rode o conteúdo inteiro do `agent_gateway.sql` no SQL Editor.
 
-Esse arquivo é idempotente: pode rodar de novo sempre que quiser, sem perder dados. Ele substitui todas as migrations antigas (`supabase/migrations/`) — não precisa aplicar nenhuma delas manualmente.
+Esse arquivo é idempotente: pode rodar de novo sempre que quiser, sem perder dados. Ele cobre as migrations antigas; a migration 006 (agentes) é aplicada pelo deploy — a fonte de verdade continua sendo `supabase/agent_gateway.sql`.
 
 **Como confirmar que deu certo:** execute
 
