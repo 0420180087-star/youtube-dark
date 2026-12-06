@@ -206,6 +206,7 @@ serve(async (req) => {
         }
 
         if (action === 'agent_fail') {
+          if (job.status === 'canceled') return json({ ok: false, canceled: true }, 200, CORS)
           const message = String(body.error || 'Falha no agente').slice(0, 2000)
           const attempts = Number(job.attempts) || 0
           const maxAttempts = Number(job.max_attempts) || 3
