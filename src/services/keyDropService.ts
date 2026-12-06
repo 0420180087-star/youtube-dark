@@ -15,8 +15,7 @@
  * chave privada, que fica numa tabela inacessível ao navegador.
  */
 import { supabase } from '../lib/supabaseClient';
-import { loadEncryptedString } from './securityService';
-import { LOGIN_TOKEN_STORAGE_KEY } from './youtubeAuthService';
+import { getFreshLoginToken } from './userDataService';
 
 export const KEY_DROP_PROJECT_ID = '__keys__';
 const PUBLIC_KEY_ROW = 'runner_public_key';
@@ -54,8 +53,16 @@ export async function sendKeysToAutomation(
     };
   }
 
-  let token: string | null = null;
-  try { token = await loadEncryptedString(LOGIN_TOKEN_STORAGE_KEY); } catch { /* sem token */ }
+  // Prova de identidade: o token precisa estar VÁLIDO agora. Se saísse vencido
+  // (era o que acontecia: o token do login nunca era renovado), a automação
+  // recusava o pacote horas depois com "sessão do login expirou".
+  const token = await getFreshLoginToken(appEmail);
+  if (!token) {
+    return {
+      ok: false,
+      message: 'Sua sessão do Google expirou e não foi possível renovar sozinho. Clique em "Entrar novamente e sincronizar" e salve as chaves de novo.',
+    };
+  }
 
   const subtle = crypto.subtle;
   const publicKey = await subtle.importKey('jwk', JSON.parse(pk.detail), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);

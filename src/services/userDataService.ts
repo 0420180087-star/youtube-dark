@@ -5,7 +5,7 @@
  * chave anon (contêm chaves de API e refresh tokens do YouTube). Todo acesso
  * do frontend passa por aqui, autenticado com o access_token do Google.
  */
-import { loadEncryptedString, loadEncryptedJSON } from './securityService';
+import { loadEncryptedString, loadEncryptedJSON, saveEncryptedString } from './securityService';
 import { LOGIN_TOKEN_STORAGE_KEY, isAccessTokenValid } from './youtubeAuthService';
 
 export interface ProjectAuthStatus {
@@ -51,7 +51,14 @@ export const renewGoogleToken = async (interactive = false, loginHint?: string):
   try {
     clientId = (await loadEncryptedString('ds_google_client_id')) || '';
   } catch { /* sem client id */ }
+  // O Client ID normalmente vem do build (VITE_GOOGLE_CLIENT_ID). Antes só o
+  // valor digitado em Configurações era aceito, então quem usa o ID do build
+  // nunca renovava: o token do LOGIN morria em ~1h e o app passava a "não
+  // reconhecer" a sessão (user-data 401 e pacote de chaves recusado).
+  if (!clientId) clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
   if (!clientId) return null;
+  // Alinha o localStorage: login e Agentes locais leem esta chave direto.
+  try { await saveEncryptedString('ds_google_client_id', clientId); } catch { /* ignore */ }
 
   return new Promise<string | null>((resolve) => {
     let settled = false;
@@ -64,7 +71,6 @@ export const renewGoogleToken = async (interactive = false, loginHint?: string):
           const token = resp?.access_token || null;
           if (token) {
             try {
-              const { saveEncryptedString } = await import('./securityService');
               await saveEncryptedString(LOGIN_TOKEN_STORAGE_KEY, token);
             } catch { /* segue com o token em memória */ }
           }
@@ -105,16 +111,28 @@ const isTokenFresh = async (token: string | null): Promise<boolean> => {
   return isAccessTokenValid(token);
 };
 
+/**
+ * Token do LOGIN pronto para uso: devolve o cache quando ainda vale e renova
+ * em silêncio (GIS) quando venceu. Retorna null só quando o navegador não tem
+ * sessão Google para renovar — aí a UI pede "Entrar novamente e sincronizar".
+ */
+export const getFreshLoginToken = async (loginHint?: string): Promise<string | null> => {
+  const cached = await getGoogleToken();
+  if (cached && (await isTokenFresh(cached))) return cached;
+  const fresh = await renewGoogleToken(false, loginHint);
+  if (fresh) return fresh;
+  // Renovação silenciosa indisponível: aceita o cache se ele ainda responder.
+  return cached && (await isAccessTokenValid(cached)) ? cached : null;
+};
+
 async function callUserData<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   if (!FUNCTIONS_URL) throw new Error('VITE_SUPABASE_URL não configurado');
   const appEmail = await getAppEmail();
   // expected_email: a função recusa gravar/ler se o token for de outra conta.
   payload = { ...payload, expected_email: appEmail || undefined };
-  let token = await getGoogleToken();
   // Antes de gastar a chamada: token vencido → renova em silêncio AGORA
   // (antes só renovava depois de levar um 401, dobrando o erro).
-  if (token && !(await isTokenFresh(token))) token = await renewGoogleToken(false, appEmail || undefined);
-  if (!token) token = await renewGoogleToken(false, appEmail || undefined);
+  let token = await getFreshLoginToken(appEmail || undefined);
   if (!token) throw new Error('Sessão de login do app expirada — abra Configurações e clique em "Entrar novamente e sincronizar"');
   lastTokenCheck = { token, at: Date.now() };
 
