@@ -217,6 +217,8 @@ export const LocalAgentsPanel: React.FC = () => {
           max_media_duration_seconds: project.maxMediaDurationSeconds || null,
           visual_pacing: project.visualPacing || null,
           visual_source_mix: project.visualSourceMix || null,
+          generation_priority: project.generationPriority || null,
+          audio_style: project.audioStyle || null,
           auto_generate_shorts: project.autoGenerateShorts ?? null,
         },
         video: {
