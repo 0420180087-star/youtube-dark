@@ -1,0 +1,270 @@
+/**
+ * agent-publish.js — publica no YouTube os videos que os agentes locais
+ * renderizaram e devolveram ao bucket privado `agent-renders`.
+ *
+ * Roda no GitHub Actions (workflow agent-publish). Fluxo por job:
+ *   1. baixa o MP4 do bucket (service_role);
+ *   2. renova o token do canal do projeto (project_auth);
+ *   3. sobe no YouTube e aplica a thumbnail, se o agente mandou uma;
+ *   4. grava youtubeUrl/status no projeto com merge de 3 vias;
+ *   5. marca o job como publicado e APAGA o MP4 do bucket.
+ *
+ * Falhas sao registradas em agent_job_events e tentadas de novo na proxima
+ * execucao (ate MAX_PUBLISH_ATTEMPTS).
+ */
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { createClient } from '@supabase/supabase-js';
+import { createPersistState, persistMerged } from '../src/services/projectSync.ts';
+import { refreshAccessToken, uploadVideoFile, uploadThumbnail } from './youtubeUploader.js';
+
+const {
+  SUPABASE_URL,
+  VITE_SUPABASE_URL,
+  SUPABASE_SERVICE_KEY,
+  SUPABASE_SERVICE_ROLE_KEY,
+  YOUTUBE_CLIENT_ID: ENV_YOUTUBE_CLIENT_ID,
+  GOOGLE_CLIENT_ID,
+  VITE_GOOGLE_CLIENT_ID,
+  YOUTUBE_CLIENT_SECRET,
+} = process.env;
+
+const ACTIVE_SUPABASE_URL = SUPABASE_URL || VITE_SUPABASE_URL;
+const ACTIVE_SERVICE_KEY = SUPABASE_SERVICE_KEY || SUPABASE_SERVICE_ROLE_KEY;
+const YOUTUBE_CLIENT_ID = ENV_YOUTUBE_CLIENT_ID || GOOGLE_CLIENT_ID || VITE_GOOGLE_CLIENT_ID;
+
+const BUCKET = 'agent-renders';
+const MAX_PER_RUN = 3;
+const MAX_PUBLISH_ATTEMPTS = 3;
+
+const log = (...args) => console.log('[agent-publish]', ...args);
+
+if (!ACTIVE_SUPABASE_URL || !ACTIVE_SERVICE_KEY) {
+  console.error('Faltam SUPABASE_URL/SUPABASE_SERVICE_KEY.');
+  process.exit(1);
+}
+if (!YOUTUBE_CLIENT_ID || !YOUTUBE_CLIENT_SECRET) {
+  console.error('Faltam YOUTUBE_CLIENT_ID/YOUTUBE_CLIENT_SECRET.');
+  process.exit(1);
+}
+
+const supabase = createClient(ACTIVE_SUPABASE_URL, ACTIVE_SERVICE_KEY);
+
+const projectStore = {
+  async read(projectId) {
+    const { data, error } = await supabase.from('projects').select('data').eq('id', projectId).maybeSingle();
+    return { data: data?.data ?? null, error: error ? error.message : null };
+  },
+  async write(projectId, data) {
+    const { error } = await supabase
+      .from('projects')
+      .update({ data, updated_at: new Date().toISOString() })
+      .eq('id', projectId);
+    return { error: error ? error.message : null };
+  },
+};
+
+const persistStates = new Map();
+function getPersistState(projectId, data) {
+  let state = persistStates.get(projectId);
+  if (!state) {
+    state = createPersistState(data);
+    persistStates.set(projectId, state);
+  }
+  return state;
+}
+
+function fallbackMetadata(video, projectData) {
+  const script = video.script || {};
+  return {
+    youtubeTitle: video.title || script.title || projectData.title || 'Video',
+    youtubeDescription: script.description || projectData.description || '',
+    tags: Array.isArray(script.coreThemes) ? script.coreThemes.slice(0, 15) : [],
+    categoryId: '22',
+    visibility: 'public',
+  };
+}
+
+async function logEvent(jobId, level, message) {
+  try {
+    await supabase.from('agent_job_events').insert({ job_id: jobId, level, message });
+  } catch { /* log e melhor esforco */ }
+}
+
+async function logAutopilot(payload) {
+  try {
+    await supabase.from('autopilot_logs').insert(payload);
+  } catch { /* idem */ }
+}
+
+async function failPublish(job, message) {
+  const attempts = Number(job.result?.publish_attempts || 0) + 1;
+  const result = { ...(job.result || {}), publish_attempts: attempts, publish_error: message };
+  const { error } = await supabase.from('agent_jobs').update({ result }).eq('id', job.id);
+  if (error) log('Nao consegui salvar o erro do job:', error.message);
+  await logEvent(job.id, 'error', 'Falha ao publicar (tentativa ' + attempts + '/' + MAX_PUBLISH_ATTEMPTS + '): ' + message);
+  log('Job ' + job.id.slice(0, 8) + ' falhou ao publicar:', message);
+}
+
+async function downloadToFile(bucketPath, filePath) {
+  const { data, error } = await supabase.storage.from(BUCKET).download(bucketPath);
+  if (error || !data) throw new Error('Download do bucket falhou: ' + (error?.message || 'sem dados'));
+  const buffer = Buffer.from(await data.arrayBuffer());
+  fs.writeFileSync(filePath, buffer);
+  return buffer.length;
+}
+
+async function publishOne(job) {
+  const attempts = Number(job.result?.publish_attempts || 0);
+  if (attempts >= MAX_PUBLISH_ATTEMPTS) {
+    log('Job ' + job.id.slice(0, 8) + ' ignorado: ' + attempts + ' tentativas de publicacao falharam.');
+    return;
+  }
+
+  const videoPath = String(job.result?.video_path || '');
+  if (!videoPath) {
+    await failPublish(job, 'job sem result.video_path');
+    return;
+  }
+  if (!job.video_id) {
+    await failPublish(job, 'job sem video_id (nao sei qual video do projeto atualizar)');
+    return;
+  }
+
+  const { data: projectRow, error: projectError } = await supabase
+    .from('projects')
+    .select('id,data,user_email')
+    .eq('id', job.project_id)
+    .maybeSingle();
+  if (projectError || !projectRow) {
+    await failPublish(job, 'projeto nao encontrado: ' + (projectError?.message || job.project_id));
+    return;
+  }
+
+  const data = projectRow.data || {};
+  const videos = Array.isArray(data.videos) ? data.videos : [];
+  const videoIndex = videos.findIndex((v) => v.id === job.video_id);
+  if (videoIndex === -1) {
+    await failPublish(job, 'video ' + job.video_id + ' nao existe mais no projeto');
+    return;
+  }
+  const video = videos[videoIndex];
+
+  const { data: authRows, error: authError } = await supabase
+    .from('project_auth')
+    .select('youtube_refresh_token, project_id, user_email')
+    .eq('project_id', job.project_id)
+    .eq('user_email', projectRow.user_email)
+    .order('updated_at', { ascending: false })
+    .limit(1);
+  if (authError) {
+    await failPublish(job, 'erro ao ler project_auth: ' + authError.message);
+    return;
+  }
+  const refreshToken = authRows?.[0]?.youtube_refresh_token;
+  if (!refreshToken) {
+    await failPublish(job, 'projeto sem refresh_token do YouTube (reconecte o canal)');
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-publish-'));
+  const localVideo = path.join(tmpDir, 'video.mp4');
+  try {
+    const size = await downloadToFile(videoPath, localVideo);
+    log('Baixado ' + (size / 1024 / 1024).toFixed(1) + ' MB de ' + videoPath);
+
+    let thumbnailBase64 = null;
+    const thumbPath = String(job.result?.thumbnail_path || '');
+    if (thumbPath) {
+      const localThumb = path.join(tmpDir, 'thumbnail.jpg');
+      await downloadToFile(thumbPath, localThumb);
+      thumbnailBase64 = fs.readFileSync(localThumb).toString('base64');
+    }
+
+    const accessToken = await refreshAccessToken(YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, refreshToken);
+    const metadata = video.videoMetadata || fallbackMetadata(video, data);
+    const uploaded = await uploadVideoFile(accessToken, localVideo, metadata);
+    if (thumbnailBase64) {
+      await uploadThumbnail(accessToken, uploaded.videoId, thumbnailBase64);
+    }
+
+    data.videos[videoIndex] = {
+      ...video,
+      status: 'PUBLISHED',
+      youtubeUrl: uploaded.videoUrl,
+      updatedAt: new Date().toISOString(),
+      retryCount: 0,
+      nextRetryAt: undefined,
+      standbyInfo: undefined,
+      lastError: undefined,
+    };
+
+    const persisted = await persistMerged(projectStore, projectRow.id, data, getPersistState(projectRow.id, projectRow.data));
+    if (!persisted.ok) throw new Error('Falha ao gravar o projeto: ' + persisted.error);
+
+    const result = {
+      ...(job.result || {}),
+      published_at: new Date().toISOString(),
+      youtube_video_id: uploaded.videoId,
+      youtube_url: uploaded.videoUrl,
+    };
+    const { error: jobError } = await supabase.from('agent_jobs').update({
+      published_at: new Date().toISOString(),
+      youtube_url: uploaded.videoUrl,
+      result,
+      error: null,
+    }).eq('id', job.id);
+    if (jobError) throw new Error('Falha ao marcar o job como publicado: ' + jobError.message);
+
+    await supabase.storage.from(BUCKET).remove([videoPath]);
+    if (thumbPath) await supabase.storage.from(BUCKET).remove([thumbPath]);
+
+    await logEvent(job.id, 'success', 'Publicado no YouTube: ' + uploaded.videoUrl + ' (MP4 apagado do bucket)');
+    await logAutopilot({
+      user_email: projectRow.user_email,
+      project_id: projectRow.id,
+      status: 'success',
+      message: 'Agente local publicou: ' + uploaded.videoUrl,
+      step: 'agent-publish',
+      video_title: video.title || metadata.youtubeTitle || '',
+      runner: 'agent-publish',
+    });
+    log('Publicado: ' + uploaded.videoUrl + ' (job ' + job.id.slice(0, 8) + ')');
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* temporario */ }
+  }
+}
+
+async function main() {
+  const { data: jobs, error } = await supabase
+    .from('agent_jobs')
+    .select('*')
+    .eq('status', 'succeeded')
+    .is('published_at', null)
+    .order('created_at', { ascending: true })
+    .limit(MAX_PER_RUN);
+
+  if (error) {
+    console.error('Falha ao listar jobs:', error.message);
+    process.exit(1);
+  }
+  if (!jobs || jobs.length === 0) {
+    log('Nenhum video de agente esperando publicacao.');
+    return;
+  }
+
+  log(jobs.length + ' job(s) para publicar.');
+  for (const job of jobs) {
+    try {
+      await publishOne(job);
+    } catch (err) {
+      await failPublish(job, err?.message || String(err));
+    }
+  }
+}
+
+main().catch((err) => {
+  console.error('agent-publish encerrou com erro:', err?.message || err);
+  process.exit(1);
+});
