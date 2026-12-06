@@ -15,6 +15,7 @@ import { uploadVideoToYouTube } from '../services/youtubeService';
 import { buildVisualSlotPlan, collectPexelsIds } from '../services/visualSceneService';
 import { resolveVisualSlots, VisualSlotSpec } from '../services/visualsPipeline';
 import { buildSegmentStarts, drawVideoOverlays, getVideoCaptionCues, normalizeNarrationSpeed } from '../services/videoCraft';
+import { getAudioStylePreset } from '../services/generationPreferences';
 import {
   ScriptTab, AudioTab, VisualsTab, StudioTab, PublishTab,
 } from './ProjectEditorTabs';
@@ -395,8 +396,12 @@ export const ProjectEditor: React.FC = () => {
               if (abort.signal.aborted) break;
               setGeneratingAudioIndex(i);
               const s = segs[i];
-              // Pass scriptTone so voice style matches the video tone
-              const buf = await generateVoiceover(s.narratorText || s.sectionTitle, selectedVoice, scriptTone, audioSessionId.current, project?.language || 'Portuguese (BR)');
+              // Preset de audio do projeto (quando escolhido) tem prioridade
+              // sobre a voz/tom escolhidos aqui na edicao.
+              const audioPreset = getAudioStylePreset(project?.audioStyle);
+              const voiceForGeneration = audioPreset?.voice || selectedVoice;
+              const toneForGeneration = audioPreset?.tone || scriptTone;
+              const buf = await generateVoiceover(s.narratorText || s.sectionTitle, voiceForGeneration, toneForGeneration, audioSessionId.current, project?.language || 'Portuguese (BR)');
               const ab = await decodeAudioData(buf, ctx);
               b.push(ab);
               spokenDurations.push(ab.duration);
@@ -432,7 +437,8 @@ export const ProjectEditor: React.FC = () => {
   const handleGenerateMusic = async () => { 
       setIsGeneratingMusic(true); 
       try { 
-          const m = await generateDarkAmbience(video?.script?.ambientMusicDescription || scriptTone); 
+          const audioPreset = getAudioStylePreset(project?.audioStyle);
+          const m = await generateDarkAmbience(audioPreset?.musicTone || video?.script?.ambientMusicDescription || scriptTone); 
           updateVideo(project!.id, video!.id, { backgroundMusicUrl: m }); 
       } catch(e){
           console.error(e);

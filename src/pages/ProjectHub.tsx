@@ -3,8 +3,9 @@ import { createPortal } from 'react-dom';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useProjects } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
-import { ProjectStatus, VideoDuration, ProjectIdea, LibraryItemType, VideoFormat, VisualPacingStyle } from '../types';
+import { ProjectStatus, VideoDuration, ProjectIdea, LibraryItemType, VideoFormat, VisualPacingStyle, GenerationProvider, AudioStyleId } from '../types';
 import { generateVoiceover, decodeAudioData, generateVideoIdeas, VideoIdea } from '../services/geminiService';
+import { AUDIO_STYLES, GENERATION_PROVIDER_LABELS } from '../services/generationPreferences';
 import { calculateNextRunTime } from '../services/automationService';
 import { isUsableImageUrl } from '../services/projectSync';
 import { ProjectIdChip, ForceRunPanel } from '../components/ProjectIdTools';
@@ -99,6 +100,9 @@ export const ProjectHub: React.FC = () => {
   const [editStyle, setEditStyle] = useState<VisualPacingStyle>(project?.visualPacing?.style ?? 'dynamic');
   const [editMaxMediaDur, setEditMaxMediaDur] = useState<number>(project?.maxMediaDurationSeconds ?? 6);
   const [editNarrationSpeed, setEditNarrationSpeed] = useState<number>(project?.narrationSpeed ?? 1.15);
+  const [editImageProvider, setEditImageProvider] = useState<GenerationProvider>(project?.generationPriority?.images ?? 'auto');
+  const [editAudioProvider, setEditAudioProvider] = useState<GenerationProvider>(project?.generationPriority?.audio ?? 'auto');
+  const [editAudioStyle, setEditAudioStyle] = useState<AudioStyleId>(project?.audioStyle ?? 'project');
   
   // Schedule Edit State
   const [editFreq, setEditFreq] = useState(project?.scheduleSettings?.frequencyDays || 1);
@@ -131,6 +135,9 @@ export const ProjectHub: React.FC = () => {
     setEditStyle(project.visualPacing?.style ?? 'dynamic');
     setEditMaxMediaDur(project.maxMediaDurationSeconds ?? 6);
     setEditNarrationSpeed(project.narrationSpeed ?? 1.15);
+    setEditImageProvider(project.generationPriority?.images ?? 'auto');
+    setEditAudioProvider(project.generationPriority?.audio ?? 'auto');
+    setEditAudioStyle(project.audioStyle ?? 'project');
     setEditFreq(project.scheduleSettings?.frequencyDays || 1);
     setEditTimeStart(project.scheduleSettings?.timeWindowStart || '13:00');
     setEditTimeEnd(project.scheduleSettings?.timeWindowEnd || '15:00');
@@ -156,6 +163,9 @@ export const ProjectHub: React.FC = () => {
       editStyle !== (project.visualPacing?.style ?? 'dynamic') ||
       editMaxMediaDur !== (project.maxMediaDurationSeconds ?? 6) ||
       editNarrationSpeed !== (project.narrationSpeed ?? 1.15) ||
+      editImageProvider !== (project.generationPriority?.images ?? 'auto') ||
+      editAudioProvider !== (project.generationPriority?.audio ?? 'auto') ||
+      editAudioStyle !== (project.audioStyle ?? 'project') ||
       editFreq !== (project.scheduleSettings?.frequencyDays || 1) ||
       editTimeStart !== (project.scheduleSettings?.timeWindowStart || '13:00') ||
       editTimeEnd !== (project.scheduleSettings?.timeWindowEnd || '15:00') ||
@@ -341,6 +351,11 @@ export const ProjectHub: React.FC = () => {
             },
             maxMediaDurationSeconds: Number(editMaxMediaDur),
             narrationSpeed: Number(editNarrationSpeed),
+            generationPriority: {
+                images: editImageProvider,
+                audio: editAudioProvider,
+            },
+            audioStyle: editAudioStyle,
             scheduleSettings: nextScheduleSettings
         };
         updateProject(project.id, updates);
@@ -1264,7 +1279,7 @@ export const ProjectHub: React.FC = () => {
                                 <div className="col-span-1 md:col-span-2 pt-4 border-t border-slate-800/50 animate-in fade-in slide-in-from-top-2 duration-300">
                                     <div className="flex justify-between items-center mb-4">
                                         <label className="flex items-center gap-2 text-sm font-medium text-slate-400">
-                                            <Zap className="w-3.5 h-3.5 text-yellow-400" /> Visual Pacing & Style
+                                            <Zap className="w-3.5 h-3.5 text-yellow-400" /> Ritmo e estilo das imagens
                                         </label>
                                     </div>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -1312,7 +1327,7 @@ export const ProjectHub: React.FC = () => {
                                         </div>
                                         
                                         <div className="space-y-3">
-                                            <label className="text-xs text-slate-500">Visual Narrative Style</label>
+                                            <label className="text-xs text-slate-500">Estilo das imagens geradas</label>
                                             <div className="grid grid-cols-2 gap-2">
                                                 {(['static', 'dynamic', 'fast-cuts', 'cinematic', 'minimalist', 'surreal', 'vintage', 'cyberpunk'] as VisualPacingStyle[]).map((style) => (
                                                     <button
@@ -1395,6 +1410,67 @@ export const ProjectHub: React.FC = () => {
                                 <p className="text-[10px] text-slate-500 italic mt-2">
                                     1.00x = ritmo original. O padrão 1.15x deixa a voz mais dinâmica sem alterar o tom. As imagens acompanham automaticamente.
                                 </p>
+                            </div>
+
+                            {/* Geracao por IA (por etapa) + estilo do audio */}
+                            <div className="col-span-1 md:col-span-2 pt-4 border-t border-slate-800/50 space-y-5">
+                                <div className="flex justify-between items-center">
+                                    <label className="flex items-center gap-2 text-sm font-medium text-slate-400">
+                                        <Bot className="w-3.5 h-3.5 text-orange-400" /> Quem gera a mídia
+                                    </label>
+                                    <span className="text-[10px] text-slate-500">se o agente não entregar, cai no padrão sozinho</span>
+                                </div>
+
+                                {([
+                                    { stage: 'images' as const, label: 'Imagens', value: editImageProvider, set: setEditImageProvider, fallback: 'Padrão (Gemini + Pexels)' },
+                                    { stage: 'audio' as const, label: 'Áudio', value: editAudioProvider, set: setEditAudioProvider, fallback: 'Padrão (Gemini TTS)' },
+                                ]).map((row) => (
+                                    <div key={row.stage} className="space-y-2">
+                                        <span className="text-xs text-slate-500">{row.label}</span>
+                                        <div className="grid grid-cols-3 gap-2">
+                                            {(['auto', 'opencode', 'hermes'] as GenerationProvider[]).map((provider) => (
+                                                <button
+                                                    key={provider}
+                                                    onClick={() => row.set(provider)}
+                                                    className={`px-3 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border ${
+                                                        row.value === provider
+                                                            ? 'bg-orange-500/20 border-orange-500 text-orange-300 shadow-[0_0_10px_rgba(249,115,22,0.12)]'
+                                                            : 'bg-slate-900 border-slate-800 text-slate-500 hover:border-slate-700'
+                                                    }`}
+                                                >
+                                                    {provider === 'auto' ? row.fallback : GENERATION_PROVIDER_LABELS[provider]}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ))}
+
+                                <p className="text-[10px] text-slate-500 leading-tight">
+                                    OpenCode/Hermes usam a fila dos agentes locais; precisa de um agente desse tipo rodando no seu PC.
+                                    Sem agente online, o vídeo usa o padrão na hora — nada fica parado.
+                                </p>
+
+                                <div className="space-y-2 pt-2 border-t border-slate-800/50">
+                                    <label className="text-xs text-slate-500">Estilo do áudio (voz + trilha)</label>
+                                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                                        {AUDIO_STYLES.map((style) => (
+                                            <button
+                                                key={style.id}
+                                                onClick={() => setEditAudioStyle(style.id)}
+                                                className={`px-3 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border ${
+                                                    editAudioStyle === style.id
+                                                        ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                                                        : 'bg-slate-900 border-slate-800 text-slate-500 hover:border-slate-700'
+                                                }`}
+                                            >
+                                                {style.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <p className="text-[10px] text-slate-500 leading-tight min-h-[28px]">
+                                        {AUDIO_STYLES.find((s) => s.id === editAudioStyle)?.description}
+                                    </p>
+                                </div>
                             </div>
 
                             <p className="text-xs text-slate-600 mt-4">These settings will apply to all new videos created in this project.</p>

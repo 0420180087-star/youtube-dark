@@ -423,11 +423,25 @@ export const Settings: React.FC = () => {
                                 )}
                             </div>
 
-                            {dropStatus && (
-                                <p className={`mb-2 text-[11px] ${dropStatus.detail.startsWith('ok') ? 'text-emerald-400' : 'text-red-400'}`}>
-                                    Último recebimento pela automação ({new Date(dropStatus.at).toLocaleString('pt-BR')}): {dropStatus.detail.startsWith('ok') ? 'chaves aplicadas ✔' : dropStatus.detail}
-                                </p>
-                            )}
+                            {dropStatus && (() => {
+                                const ok = dropStatus.detail.startsWith('ok');
+                                const dropAt = new Date(dropStatus.at).getTime();
+                                const cloudAt = cloudInfo?.updatedAt ? new Date(cloudInfo.updatedAt).getTime() : 0;
+                                const recent = Number.isFinite(dropAt) && Date.now() - dropAt < 24 * 60 * 60 * 1000;
+                                // Este texto é o resultado do ÚLTIMO pacote cifrado que a
+                                // automação abriu — um registro histórico, não o estado de
+                                // agora. Se a nuvem já tem chaves mais novas (caminho
+                                // instantâneo) ou o registro é antigo, pintar de vermelho
+                                // faria parecer que a sessão quebrou neste momento.
+                                const outdated = !recent || (cloudAt > 0 && dropAt > 0 && cloudAt > dropAt);
+                                if (outdated && (ok || cloudSync === 'synced')) return null;
+                                return (
+                                    <p className={`mb-2 text-[11px] ${ok ? 'text-emerald-400' : outdated ? 'text-slate-400' : 'text-red-400'}`}>
+                                        Último recebimento pela automação ({new Date(dropStatus.at).toLocaleString('pt-BR')}): {ok ? 'chaves aplicadas ✔' : dropStatus.detail}
+                                        {outdated ? ' (registro antigo — não reflete a tentativa atual)' : ''}
+                                    </p>
+                                );
+                            })()}
 
                             {cloudInfo && (
                                 <p className="mb-2 text-[11px] text-slate-400">
