@@ -413,7 +413,7 @@ async function consumeKeyDrops(privateKey) {
 
 // Per-run mutable keys — populated from user_settings before each project runs.
 // Falls back to ENV if no per-user key is configured.
-let GEMINI_API_KEY = ENV_GEMINI_API_KEY || VITE_GEMINI_API_KEY || '';
+let GEMINI_API_KEY = (ENV_GEMINI_API_KEY || VITE_GEMINI_API_KEY || '').trim();
 let GEMINI_API_KEYS = GEMINI_API_KEY ? [GEMINI_API_KEY] : [];
 // O provedor lê GEMINI_API_KEYS na hora da chamada — acompanha loadUserKeys().
 setKeyProvider(async () => [...GEMINI_API_KEYS]);
@@ -427,6 +427,8 @@ let PEXELS_API_KEY = ENV_PEXELS_API_KEY || VITE_PEXELS_API_KEY || '';
 
 /** key -> { availableAt, reason, cooldownMs } */
 const keyCooldowns = new Map();
+/** Chaves que o Google recusou como inválidas nesta execução (401/403). */
+const deadKeys = new Set();
 
 function isQuotaError(err) {
   if (!err) return false;
@@ -447,13 +449,23 @@ function isQuotaError(err) {
   ].some((kw) => msg.includes(kw));
 }
 
-/** Chave inválida/expirada/revogada — 401/403 ou mensagem de API key. */
+/** Chave inválida/expirada/revogada — 401, ou 403 com mensagem de API key. */
 function isAuthError(err) {
   if (!err) return false;
   const status = Number(err.response?.status ?? err.status ?? err.error?.code ?? err.code);
-  if (status === 401 || status === 403) return true;
   const msg = String(err.response?.data?.error?.message || err.message || '').toLowerCase();
-  return /api key (not valid|expired|invalid)|invalid api key|api_key_invalid|permission denied|unauthenticated/.test(msg);
+  if (status === 401) return true;
+  return /api key (not valid|expired|invalid)|invalid api key|api_key_invalid|api key expired|unauthenticated/.test(msg);
+}
+
+/** Texto curto da resposta do Google para aparecer no log do painel/runner. */
+function googleErrorDetail(err) {
+  if (!err) return 'erro desconhecido';
+  const status = err.response?.status ?? err.status ?? err.error?.code ?? err.code ?? '';
+  const body = err.response?.data?.error || err.error || null;
+  const msg = String(body?.message || err.message || '').replace(/\s+/g, ' ').slice(0, 180);
+  const reason = body?.status ? ` [${body.status}]` : '';
+  return `${status ? status + ': ' : ''}${msg}${reason}`;
 }
 
 /** Timeout/queda de rede: a requisição não respondeu no teto de tempo. */
@@ -472,6 +484,7 @@ function isTransientNetError(err) {
  */
 function markKeyDead(key, reason = 'chave inválida') {
   if (!key) return;
+  deadKeys.add(key);
   keyCooldowns.set(cdKey(key, 'text'), {
     availableAt: Date.now() + 6 * 60 * 60 * 1000,
     reason,
@@ -546,6 +559,7 @@ function cdKey(key, kind) {
 }
 
 function isKeyReady(key, kind = 'text') {
+  if (deadKeys.has(key)) return false;
   const k = cdKey(key, kind);
   const cd = keyCooldowns.get(k);
   if (!cd) return true;
@@ -556,11 +570,12 @@ function isKeyReady(key, kind = 'text') {
   return false;
 }
 
-/** Menor tempo restante até alguma chave voltar. null se alguma já está pronta. */
+/** Menor tempo restante até alguma chave VIVA voltar. null se alguma já está pronta. */
 function shortestCooldownMs(kind = 'text') {
-  if (GEMINI_API_KEYS.some((k) => isKeyReady(k, kind))) return null;
+  if (GEMINI_API_KEYS.some((k) => !deadKeys.has(k) && isKeyReady(k, kind))) return null;
   let min = Infinity;
   for (const k of GEMINI_API_KEYS) {
+    if (deadKeys.has(k)) continue;
     const cd = keyCooldowns.get(cdKey(k, kind));
     if (cd) min = Math.min(min, cd.availableAt - Date.now());
   }
@@ -598,6 +613,7 @@ function rotateGeminiKey(kind = 'text') {
   for (let i = 1; i <= GEMINI_API_KEYS.length; i++) {
     const idx = (GEMINI_KEY_INDEX + i) % GEMINI_API_KEYS.length;
     const candidate = GEMINI_API_KEYS[idx];
+    if (deadKeys.has(candidate)) continue;
     if (isKeyReady(candidate, kind)) {
       GEMINI_KEY_INDEX = idx;
       GEMINI_API_KEY = candidate;
@@ -660,10 +676,11 @@ async function loadUserKeys(userEmail) {
       // bug de colunas ausentes (gemini_api_keys) por várias execuções.
       log('⚠️', `QUERY FALHOU ao ler user_settings de ${email}: ${error.message}. Rode supabase/bootstrap.sql para criar/atualizar as colunas.`);
     } else if (data?.gemini_api_keys?.length) {
-      GEMINI_API_KEYS = data.gemini_api_keys.filter(Boolean);
+      GEMINI_API_KEYS = data.gemini_api_keys.map((k) => String(k || '').trim()).filter(Boolean);
       GEMINI_KEY_INDEX = 0;
       GEMINI_API_KEY = GEMINI_API_KEYS[0];
       keyCooldowns.clear();
+      deadKeys.clear();
       log('🔑', `Loaded ${GEMINI_API_KEYS.length} Gemini key(s) for ${email}`);
 
     } else if (data) {
@@ -922,9 +939,15 @@ async function geminiWithRetry(fn, retries = 3) {
   let lastErr = null;
 
   // Garante que a chave atual está pronta antes de começar (tipo 'text').
-  if (!isKeyReady(GEMINI_API_KEY, 'text') && !rotateGeminiKey('text')) {
-    const wait = shortestCooldownMs('text') || 65_000;
-    throw new GeminiQuotaExhaustedError(wait, keyCooldowns.get(cdKey(GEMINI_API_KEY, 'text'))?.reason || 'cota');
+  if (!isKeyReady(GEMINI_API_KEY, 'text')) {
+    if (rotateGeminiKey('text')) {
+      // próxima chave pronta
+    } else if (GEMINI_API_KEYS.every((k) => deadKeys.has(k))) {
+      throw new Error('Nenhuma chave Gemini válida (todas recusadas pelo Google). Reconfigure as chaves em Configurações > API Keys.');
+    } else {
+      const wait = shortestCooldownMs('text') || 65_000;
+      throw new GeminiQuotaExhaustedError(wait, keyCooldowns.get(cdKey(GEMINI_API_KEY, 'text'))?.reason || 'cota');
+    }
   }
 
   while (attempt < retries) {
@@ -933,20 +956,35 @@ async function geminiWithRetry(fn, retries = 3) {
     } catch (err) {
       lastErr = err;
 
-      // Chave inválida (401/403): descarta SÓ essa chave e tenta a próxima.
-      // Antes, um 401 matava o passo mesmo com outras chaves boas na lista.
+      // Chave inválida (401 ou 403 "API key not valid"): descarta SÓ essa
+      // chave e tenta a próxima. Antes, um 401 matava o passo mesmo com
+      // outras chaves boas na lista.
       if (isAuthError(err)) {
         markKeyDead(GEMINI_API_KEY, 'chave inválida (401/403)');
-        log('🔑', `Chave ${maskKey(GEMINI_API_KEY)} recusada pelo Google (401/403) — tentando a próxima.`);
+        log('🔑', `Chave ${maskKey(GEMINI_API_KEY)} recusada pelo Google (${googleErrorDetail(err)}) — tentando a próxima.`);
         if (rotateGeminiKey('text')) continue;
-        throw new Error('Nenhuma chave Gemini válida (todas responderam 401/403). Reconfigure as chaves em Configurações > API Keys.');
+
+        if (GEMINI_API_KEYS.every((k) => deadKeys.has(k))) {
+          throw new Error(`Nenhuma chave Gemini válida. Último erro do Google — ${googleErrorDetail(err)}. Reconfigure as chaves em Configurações > API Keys.`);
+        }
+        // Ainda há chave viva, mas em cooldown (ex.: 503 de segundos atrás):
+        // espera em vez de declarar inválida.
+        const wait = shortestCooldownMs('text') || 65_000;
+        if (wait <= 90_000 && attempt < retries - 1) {
+          attempt++;
+          log('⏳', `Aguardando ${Math.round(wait / 1000)}s pela próxima chave (tentativa ${attempt + 1}/${retries}).`);
+          await new Promise((r) => setTimeout(r, wait + 1000));
+          rotateGeminiKey('text');
+          continue;
+        }
+        throw new GeminiQuotaExhaustedError(wait, 'chaves em cooldown');
       }
 
       // Timeout/queda de rede: tenta de novo uma vez com o mesmo modelo
       // (o teto de tempo do roteiro é alto, mas o Google às vezes demora).
       if (isTransientNetError(err) && attempt < retries - 1) {
         attempt++;
-        log('⏳', `Gemini não respondeu (${err.message}) — tentando de novo (${attempt + 1}/${retries}).`);
+        log('⏳', `Gemini não respondeu (${googleErrorDetail(err)}) — tentando de novo (${attempt + 1}/${retries}).`);
         if (!isKeyReady(GEMINI_API_KEY, 'text')) rotateGeminiKey('text');
         continue;
       }
