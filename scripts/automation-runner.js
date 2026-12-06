@@ -693,6 +693,11 @@ async function loadUserKeys(userEmail) {
       GEMINI_API_KEYS = [envGemini];
       GEMINI_KEY_INDEX = 0;
       GEMINI_API_KEY = envGemini;
+    } else if (envGemini) {
+      // Rede de segurança: se a chave salva no app for revogada, a chave do
+      // secret do GitHub (se configurada e diferente) entra na rotação.
+      const envKey = String(envGemini).trim();
+      if (envKey && !GEMINI_API_KEYS.includes(envKey)) GEMINI_API_KEYS.push(envKey);
     }
 
     if (data?.pexels_api_key) {
@@ -2461,7 +2466,14 @@ async function processProject(projectRow) {
 
   // Resume mode: a previous run failed (backoff elapsed) or a finished video is
   // waiting for the channel to come back.
-  const resumeVideo = findRetryableVideo(data, Date.now(), tokenHealth.ok);
+  const resumeVideo = findRetryableVideo(data, Date.now(), tokenHealth.ok)
+    // Execução forçada (workflow_dispatch com project_id): retoma o vídeo em
+    // STANDBY mesmo antes do backoff, em vez de criar um segundo vídeo. Era o
+    // que causava duplicata quando o usuário clicava em "Forçar execução".
+    || (PROJECT_ID
+      ? (data.videos || []).find((v) => v?.status === 'STANDBY'
+          && (v.standbyInfo?.failedStep || v.lastError))
+      : null);
   const isResume = !!resumeVideo;
   let videoId = resumeVideo?.id || null;
   let ideaId = resumeVideo?.ideaId || null;
@@ -2788,7 +2800,8 @@ async function processProject(projectRow) {
       }
 
       // Auto-retry with backoff instead of waiting for a human click.
-      const previousRetries = (resumeVideo?.retryCount || 0);
+      // Execução forçada = tentativas novas (o usuário agiu de propósito).
+      const previousRetries = PROJECT_ID ? 0 : (resumeVideo?.retryCount || 0);
       const retryCount = previousRetries + 1;
       const exhausted = retryCount >= MAX_AUTO_RETRIES;
       const nextRetryAt = exhausted ? null : new Date(Date.now() + retryBackoffMs(previousRetries)).toISOString();
