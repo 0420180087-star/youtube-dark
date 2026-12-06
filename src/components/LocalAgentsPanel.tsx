@@ -53,6 +53,55 @@ const STAGE_LABEL: Record<string, string> = {
 
 const kindLabel = (kind: string) => AGENT_KIND_LABELS[kind as AgentKind] || kind;
 
+/**
+ * Resolucao por formato — espelha exatamente o que o renderService usa
+ * (Landscape 1920x1080, Portrait 1080x1920, Square 1080x1080). O formato
+ * efetivo e o do video; sem ele, o padrao do projeto; sem os dois, 16:9.
+ */
+const FORMAT_SPECS: Record<string, { orientation: string; resolution: string; aspect_ratio: string }> = {
+  'Landscape 16:9': { orientation: 'horizontal', resolution: '1920x1080', aspect_ratio: '16:9' },
+  'Portrait 9:16 (Shorts)': { orientation: 'vertical', resolution: '1080x1920', aspect_ratio: '9:16' },
+  'Square 1:1': { orientation: 'quadrado', resolution: '1080x1080', aspect_ratio: '1:1' },
+};
+const DEFAULT_FORMAT = 'Landscape 16:9';
+
+interface FormatSpec {
+  label: string;
+  orientation: string;
+  resolution: string;
+  aspect_ratio: string;
+}
+
+const resolveFormat = (videoFormat?: string | null, projectFormat?: string | null): FormatSpec => {
+  const label = videoFormat || projectFormat || DEFAULT_FORMAT;
+  const spec = FORMAT_SPECS[label] || FORMAT_SPECS[DEFAULT_FORMAT];
+  return { label, ...spec };
+};
+
+/** O que cada etapa deve produzir e como o agente deve descrever a saida. */
+const STAGE_SPEC: Record<AgentJobStage, { file: string; mime: string; goal: (f: FormatSpec) => string }> = {
+  full: {
+    file: 'video.mp4',
+    mime: 'video/mp4',
+    goal: (f) => 'Gerar o video completo (voz, imagens e montagem) em ' + f.resolution + ' (' + f.aspect_ratio + ', ' + f.orientation + ') e devolver o MP4 final.',
+  },
+  render: {
+    file: 'video.mp4',
+    mime: 'video/mp4',
+    goal: (f) => 'Montar o video final em ' + f.resolution + ' (' + f.aspect_ratio + ', ' + f.orientation + ') usando a narracao e as imagens disponiveis, e devolver o MP4.',
+  },
+  voice: {
+    file: 'voice.mp3',
+    mime: 'audio/mpeg',
+    goal: () => 'Gerar somente a narracao em audio (voz), sem imagens e sem montagem, e devolver o arquivo de audio.',
+  },
+  images: {
+    file: 'images.zip',
+    mime: 'application/zip',
+    goal: (f) => 'Gerar somente as imagens/cenas do roteiro em ' + f.aspect_ratio + ' e devolver um .zip com os arquivos na ordem das cenas.',
+  },
+};
+
 const formatDate = (iso: string | null) => {
   if (!iso) return '—';
   try { return new Date(iso).toLocaleString('pt-BR'); } catch { return iso; }
@@ -148,12 +197,16 @@ export const LocalAgentsPanel: React.FC = () => {
     setQueueMsg('');
     setError('');
     try {
+      const format = resolveFormat(video.format, project.defaultFormat);
+      const stageSpec = STAGE_SPEC[stage];
       const payload = {
         source: 'darkstream-app',
         requested_at: new Date().toISOString(),
+        stage,
         project: {
           id: project.id,
           title: project.title,
+          description: project.description || null,
           channel_theme: project.channelTheme,
           language: project.language || 'pt-BR',
           default_tone: project.defaultTone || null,
@@ -162,6 +215,9 @@ export const LocalAgentsPanel: React.FC = () => {
           default_duration: project.defaultDuration || null,
           format: project.defaultFormat || null,
           max_media_duration_seconds: project.maxMediaDurationSeconds || null,
+          visual_pacing: project.visualPacing || null,
+          visual_source_mix: project.visualSourceMix || null,
+          auto_generate_shorts: project.autoGenerateShorts ?? null,
         },
         video: {
           id: video.id,
@@ -169,12 +225,22 @@ export const LocalAgentsPanel: React.FC = () => {
           target_duration: video.targetDuration,
           format: video.format || null,
           specific_context: video.specificContext || null,
+          thumbnail_url: video.thumbnailUrl || null,
+          video_metadata: video.videoMetadata || null,
+        },
+        format: {
+          label: format.label,
+          orientation: format.orientation,
+          resolution: format.resolution,
+          aspect_ratio: format.aspect_ratio,
         },
         script: video.script,
         script_text: (video.script.segments || []).map((s) => s.narratorText).join('\n\n'),
         instructions: {
-          goal: 'Gerar o video completo (voz, imagens e montagem) e devolver um MP4 vertical 1080x1920.',
-          output: 'Enviar o MP4 pelo agent_upload_url e completar com agent_complete.',
+          goal: stageSpec.goal(format),
+          output_file: stageSpec.file,
+          mime_type: stageSpec.mime,
+          output: 'Enviar ' + stageSpec.file + ' (' + stageSpec.mime + ') pelo agent_upload_url e completar com agent_complete.',
           keep_platform_pipeline: true,
         },
       };
