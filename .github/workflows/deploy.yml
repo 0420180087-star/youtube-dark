@@ -46,6 +46,18 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
 
+      # agent_gateway.sql cria as tabelas de chaves/fila e o bucket privado
+      # agent-renders. Idempotente: pode rodar em todo deploy.
+      - name: Apply agent gateway SQL
+        run: |
+          if [ -n "$SUPABASE_DB_URL" ] && command -v psql >/dev/null 2>&1; then
+            psql "$SUPABASE_DB_URL" -f supabase/agent_gateway.sql
+          else
+            echo "Skipping agent gateway SQL (SUPABASE_DB_URL or psql unavailable)."
+          fi
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+
       - name: Set Edge Function secrets
         run: |
           supabase secrets set \
@@ -75,6 +87,13 @@ jobs:
       # passo a função nunca era publicada pelo CI — as chaves não chegavam.
       - name: Deploy Edge Function user-data
         run: supabase functions deploy user-data --no-verify-jwt
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+
+      # agent-gateway atende o painel (token Google) e os agentes locais
+      # (chave dsk_...). O JWT do Supabase não é usado: a função valida por conta.
+      - name: Deploy Edge Function agent-gateway
+        run: supabase functions deploy agent-gateway --no-verify-jwt
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
 
