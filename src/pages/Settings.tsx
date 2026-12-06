@@ -7,6 +7,7 @@ import { getKeyStatus, clearExhaustedKeys } from '../services/geminiService';
 import { getUserSettings, saveUserSettings, renewGoogleToken } from '../services/userDataService';
 import { sendKeysToAutomation, getKeyDropStatus } from '../services/keyDropService';
 import { LocalAgentsPanel } from '../components/LocalAgentsPanel';
+import { AutomationTestPanel } from '../components/AutomationTestPanel';
 
 type CloudSyncState = 'unknown' | 'checking' | 'synced' | 'pending' | 'local_only' | 'error';
 
@@ -230,23 +231,32 @@ export const Settings: React.FC = () => {
         setClientIdInput(googleClientId);
     }, [googleClientId, user, singleKeyStorageKey, multiKeyStorageKey]);
 
-    const handleAddKey = async () => {
-        const cleanKey = newKeyInput.trim();
+    const addKey = async (raw: string) => {
+        const cleanKey = raw.trim();
         if (!cleanKey) return;
-        
+
         if (apiKeys.includes(cleanKey)) {
-            alert("Esta chave já foi adicionada.");
             return;
         }
-        
+
         const next = [...apiKeys, cleanKey];
         setApiKeys(next);
-        setNewKeyInput('');
         try {
             const encList = await encryptData(JSON.stringify(next));
             localStorage.setItem(multiKeyStorageKey, encList);
         } catch { /* falha local não impede sync */ }
         await syncToCloud(next, pexelsKey);
+    };
+
+    const handleAddKey = async () => {
+        const cleanKey = newKeyInput.trim();
+        if (!cleanKey) return;
+        if (apiKeys.includes(cleanKey)) {
+            alert("Esta chave já foi adicionada.");
+            return;
+        }
+        await addKey(cleanKey);
+        setNewKeyInput('');
     };
 
     const handleRemoveKey = async (index: number) => {
@@ -518,6 +528,8 @@ export const Settings: React.FC = () => {
                         </div>
                     </div>
                 </section>
+
+                <AutomationTestPanel onAddKey={addKey} savedKeys={apiKeys} />
 
                 {/* PEXELS CONFIGURATION */}
                 <section className="bg-slate-900/40 border border-slate-800 rounded-2xl overflow-hidden">
