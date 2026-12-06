@@ -150,6 +150,10 @@ export interface Video {
   youtubeUrl?: string;
   standbyInfo?: StandbyInfo;
 
+  /** Job do agente local que está renderizando/entregou este vídeo. */
+  agentJobId?: string;
+  agentKind?: 'opencode' | 'hermes' | 'custom';
+
   // Auto-retry bookkeeping written by the automation runner.
   // retryCount = tentativas automáticas já feitas (máx. 4)
   // nextRetryAt = quando o runner tentará de novo (backoff)
@@ -185,6 +189,8 @@ export type GenerationProvider = 'auto' | 'opencode' | 'hermes';
 export interface GenerationPriority {
   images: GenerationProvider;
   audio: GenerationProvider;
+  /** Quem monta o video final + thumbnail. Ausente = 'auto' (nuvem). */
+  video?: GenerationProvider;
 }
 
 /** Presets de entrega de voz/musica. 'project' = usa os campos do projeto. */
