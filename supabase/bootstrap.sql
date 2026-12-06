@@ -133,6 +133,8 @@ alter table autopilot_logs alter column user_email drop not null;
 alter table user_settings
   add column if not exists gemini_api_keys text[] not null default '{}',
   add column if not exists pexels_api_key  text,
+  add column if not exists github_token    text,
+  add column if not exists github_repo     text,
   add column if not exists updated_at      timestamptz default now();
 
 

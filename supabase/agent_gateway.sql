@@ -56,10 +56,14 @@ create table if not exists public.agent_jobs (
   finished_at      timestamptz,
   published_at     timestamptz,
   youtube_url      text,
-  constraint agent_jobs_stage_check  check (stage in ('full','voice','images','render')),
+  constraint agent_jobs_stage_check  check (stage in ('full','voice','images','render','thumbnail')),
   constraint agent_jobs_status_check check (status in ('queued','claimed','running','succeeded','failed','canceled')),
   constraint agent_jobs_progress_check check (progress between 0 and 100)
 );
+-- Bancos que já tinham a tabela precisam do stage novo 'thumbnail'.
+alter table public.agent_jobs drop constraint if exists agent_jobs_stage_check;
+alter table public.agent_jobs
+  add constraint agent_jobs_stage_check check (stage in ('full','voice','images','render','thumbnail'));
 create index if not exists idx_agent_jobs_user_created on public.agent_jobs(user_email, created_at desc);
 create index if not exists idx_agent_jobs_queue on public.agent_jobs(status, created_at) where status in ('queued','claimed','running');
 create index if not exists idx_agent_jobs_publish on public.agent_jobs(published_at, created_at) where status = 'succeeded' and published_at is null;
