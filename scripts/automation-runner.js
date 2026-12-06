@@ -28,6 +28,8 @@ import { setInjectedPexelsKey } from '../src/services/pexelsService.ts';
 import { setInjectedGeminiKeys } from '../src/services/geminiCore.ts';
 import { buildVisualSlotPlan, collectPexelsIds } from '../src/services/visualSceneService.ts';
 import { generateVoiceover } from '../src/services/geminiCore.ts';
+import { resolveAudioProfile } from '../src/services/generationPreferences.ts';
+import { setAgentUserEmail } from '../src/services/agentImages.ts';
 import {
   getConversationalScriptGuidance,
   getScriptVisualGuidance,
@@ -590,6 +592,7 @@ function normalizeEmail(email) {
 async function loadUserKeys(userEmail) {
   const email = normalizeEmail(userEmail);
   if (!email) return;
+  setAgentUserEmail(email);
   if (!SCHEMA.user_settings) return; // schema incompleto — segue com chaves do ENV
 
   const envGemini = ENV_GEMINI_API_KEY || VITE_GEMINI_API_KEY;
@@ -1360,7 +1363,8 @@ async function stepVoice(script, projectData) {
 
       log('🎤', `  Generating TTS for segment ${i + 1}/${segments.length} (${text.length} chars)...`);
 
-      const arrayBuffer = await generateVoiceover(text, projectData.defaultVoice || 'Fenrir', projectData.defaultTone || 'Cinematic', undefined, projectData.language || 'Portuguese (BR)');
+      const audioProfile = resolveAudioProfile(projectData);
+      const arrayBuffer = await generateVoiceover(text, audioProfile.voice, audioProfile.tone, undefined, projectData.language || 'Portuguese (BR)');
       geminiRequestCount++;
 
       const normalizedPcm = await normalizeAudioChunkToPcm(Buffer.from(arrayBuffer), 'audio/pcm', tmpDir, i);
@@ -1605,8 +1609,9 @@ async function stepRenderVideo(scenes, script, audioBase64, thumbnailBase64, pro
   let musicPath = null;
   try {
     musicPath = path.join(tmpDir, 'ambience.m4a');
-    await generateAmbienceTrack(musicPath, totalDuration, projectData.defaultTone);
-    log('🎵', `Ambience gerada (${totalDuration.toFixed(1)}s, tom: ${projectData.defaultTone || 'default'})`);
+    const musicTone = resolveAudioProfile(projectData).musicTone;
+    await generateAmbienceTrack(musicPath, totalDuration, musicTone);
+    log('🎵', `Ambience gerada (${totalDuration.toFixed(1)}s, tom: ${musicTone || 'default'})`);
   } catch (e) {
     log('⚠️', `Falha ao gerar ambience: ${e.message} — continuando sem música`);
     musicPath = null;
