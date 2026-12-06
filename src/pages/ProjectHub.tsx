@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useProjects } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
-import { ProjectStatus, VideoDuration, ProjectIdea, LibraryItemType, VideoFormat, VisualPacingStyle, GenerationProvider, AudioStyleId } from '../types';
+import { ProjectStatus, VideoDuration, ProjectIdea, LibraryItemType, VideoFormat, VisualPacingStyle, GenerationProvider, AudioStyleId, Project } from '../types';
 import { generateVoiceover, decodeAudioData, generateVideoIdeas, VideoIdea } from '../services/geminiService';
 import { AUDIO_STYLES, GENERATION_PROVIDER_LABELS } from '../services/generationPreferences';
 import { calculateNextRunTime } from '../services/automationService';
@@ -14,6 +14,17 @@ import {
     MoreVertical, Play, Calendar, Save, Trash2, AlertOctagon, 
     User, LogOut, CheckCircle, Youtube, Plus, X, Loader2, Volume2, Globe, Timer, BarChart3, MessageSquare, Sparkles, Lightbulb, ArrowRight, Ban, RefreshCw, History, BrainCircuit, Bot, BookOpen, Link as LinkIcon, File, UploadCloud, MonitorPlay, ChevronDown, ChevronUp, Zap
 } from 'lucide-react';
+
+/**
+ * Quem monta o video final. Quando o projeto ainda nao escolheu explicitamente,
+ * herda a escolha de imagens (fluxo "OpenCode cria os visuais e o video").
+ */
+const videoProviderChoice = (project?: Project | null): GenerationProvider => {
+    const explicit = project?.generationPriority?.video;
+    if (explicit) return explicit;
+    const images = project?.generationPriority?.images;
+    return images && images !== 'auto' ? images : 'auto';
+};
 
 const statusConfig: Record<ProjectStatus, { color: string; bg: string; border: string; label: string }> = {
   [ProjectStatus.DRAFT]: { color: 'text-slate-400', bg: 'bg-slate-500/10', border: 'border-slate-700/50', label: 'Draft' },
@@ -101,6 +112,7 @@ export const ProjectHub: React.FC = () => {
   const [editMaxMediaDur, setEditMaxMediaDur] = useState<number>(project?.maxMediaDurationSeconds ?? 6);
   const [editNarrationSpeed, setEditNarrationSpeed] = useState<number>(project?.narrationSpeed ?? 1.15);
   const [editImageProvider, setEditImageProvider] = useState<GenerationProvider>(project?.generationPriority?.images ?? 'auto');
+  const [editVideoProvider, setEditVideoProvider] = useState<GenerationProvider>(videoProviderChoice(project));
   const [editAudioProvider, setEditAudioProvider] = useState<GenerationProvider>(project?.generationPriority?.audio ?? 'auto');
   const [editAudioStyle, setEditAudioStyle] = useState<AudioStyleId>(project?.audioStyle ?? 'project');
   
@@ -136,6 +148,7 @@ export const ProjectHub: React.FC = () => {
     setEditMaxMediaDur(project.maxMediaDurationSeconds ?? 6);
     setEditNarrationSpeed(project.narrationSpeed ?? 1.15);
     setEditImageProvider(project.generationPriority?.images ?? 'auto');
+    setEditVideoProvider(videoProviderChoice(project));
     setEditAudioProvider(project.generationPriority?.audio ?? 'auto');
     setEditAudioStyle(project.audioStyle ?? 'project');
     setEditFreq(project.scheduleSettings?.frequencyDays || 1);
@@ -164,6 +177,7 @@ export const ProjectHub: React.FC = () => {
       editMaxMediaDur !== (project.maxMediaDurationSeconds ?? 6) ||
       editNarrationSpeed !== (project.narrationSpeed ?? 1.15) ||
       editImageProvider !== (project.generationPriority?.images ?? 'auto') ||
+      editVideoProvider !== videoProviderChoice(project) ||
       editAudioProvider !== (project.generationPriority?.audio ?? 'auto') ||
       editAudioStyle !== (project.audioStyle ?? 'project') ||
       editFreq !== (project.scheduleSettings?.frequencyDays || 1) ||
@@ -353,6 +367,7 @@ export const ProjectHub: React.FC = () => {
             narrationSpeed: Number(editNarrationSpeed),
             generationPriority: {
                 images: editImageProvider,
+                video: editVideoProvider,
                 audio: editAudioProvider,
             },
             audioStyle: editAudioStyle,
@@ -1423,6 +1438,7 @@ export const ProjectHub: React.FC = () => {
 
                                 {([
                                     { stage: 'images' as const, label: 'Imagens', value: editImageProvider, set: setEditImageProvider, fallback: 'Padrão (Gemini + Pexels)' },
+                                    { stage: 'video' as const, label: 'Vídeo + thumbnail', value: editVideoProvider, set: setEditVideoProvider, fallback: 'Padrão (ffmpeg na nuvem)' },
                                     { stage: 'audio' as const, label: 'Áudio', value: editAudioProvider, set: setEditAudioProvider, fallback: 'Padrão (Gemini TTS)' },
                                 ]).map((row) => (
                                     <div key={row.stage} className="space-y-2">
@@ -1446,8 +1462,8 @@ export const ProjectHub: React.FC = () => {
                                 ))}
 
                                 <p className="text-[10px] text-slate-500 leading-tight">
-                                    OpenCode/Hermes usam a fila dos agentes locais; precisa de um agente desse tipo rodando no seu PC.
-                                    Sem agente online, o vídeo usa o padrão na hora — nada fica parado.
+                                    Com <span className="text-slate-300">Vídeo + thumbnail</span> em OpenCode/Hermes, o agente gera as imagens, monta o vídeo e a capa; a descrição com SEO e a publicação continuam no Gemini/plataforma.
+                                    Precisa do worker rodando no seu PC. Sem agente online, o vídeo usa o padrão na hora — nada fica parado.
                                 </p>
 
                                 <div className="space-y-2 pt-2 border-t border-slate-800/50">
