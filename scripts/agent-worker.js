@@ -143,9 +143,22 @@ function buildTaskMarkdown(job, outFile, spec) {
     '',
     'Tipo de arquivo: ' + spec.mime + '.',
     'O arquivo precisa existir nesse caminho quando o comando terminar.',
-    'Nao publique no YouTube: o workflow agent-publish faz isso (somente etapas full/render).',
     '',
   );
+  if (job.stage === 'full' || job.stage === 'render' || !job.stage) {
+    lines.push(
+      '## Thumbnail (obrigatoria)',
+      '',
+      'Gere tambem a capa do video e salve em:',
+      '',
+      '    ' + path.join(path.dirname(outFile), 'thumbnail.jpg'),
+      '',
+      'Tamanho 1280x720, JPG/PNG/WEBP, com o titulo/hook do video (texto curto e legivel).',
+      'A plataforma aplica essa capa no YouTube ao publicar.',
+      '',
+    );
+  }
+  lines.push('Nao publique no YouTube: o workflow agent-publish faz isso (somente etapas full/render).', '');
   if (instructions.goal) {
     lines.push('## Instrucoes da plataforma', '', String(instructions.goal), '');
   }
@@ -234,6 +247,17 @@ async function uploadAsset(jobId, outFile, spec) {
   return { path: ticket.path, size };
 }
 
+const THUMB_NAMES = ['thumbnail.jpg', 'thumbnail.jpeg', 'thumbnail.png', 'thumbnail.webp'];
+const THUMB_MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
+
+function findThumbnail(outDir) {
+  for (const name of THUMB_NAMES) {
+    const file = path.join(outDir, name);
+    if (fs.existsSync(file) && fs.statSync(file).size > 0) return file;
+  }
+  return null;
+}
+
 async function processJob(job) {
   const jobDir = path.join(WORKDIR, job.id);
   const outDir = path.join(jobDir, 'output');
@@ -275,10 +299,28 @@ async function processJob(job) {
     const uploading = await api('agent_progress', { job_id: job.id, progress: 80, message: 'Enviando ' + spec.label });
     if (uploading && uploading.canceled) throw Object.assign(new Error('Job cancelado pelo dono'), { canceled: true });
     const uploaded = await uploadAsset(job.id, outFile, spec);
+
+    // Thumbnail gerada pelo agente (full/render) — o agent-publish aplica no
+    // YouTube antes de apagar o arquivo do bucket.
+    let thumbnailPath = null;
+    if (job.stage === 'full' || job.stage === 'render' || !job.stage) {
+      const thumbFile = findThumbnail(outDir);
+      if (thumbFile) {
+        const ext = path.extname(thumbFile).toLowerCase();
+        const thumbSpec = { file: 'thumbnail' + ext, mime: THUMB_MIME[ext] || 'image/jpeg', label: 'thumbnail' };
+        const uploadedThumb = await uploadAsset(job.id, thumbFile, thumbSpec);
+        thumbnailPath = uploadedThumb.path;
+        log('Thumbnail enviada: ' + thumbnailPath);
+      } else {
+        log('Aviso: o agente nao gerou output/thumbnail.jpg (o YouTube usara um quadro do video).');
+      }
+    }
+
     await api('agent_complete', {
       job_id: job.id,
       result: {
         video_path: uploaded.path,
+        thumbnail_path: thumbnailPath,
         asset_path: uploaded.path,
         asset_kind: job.stage || 'full',
         size_bytes: uploaded.size,

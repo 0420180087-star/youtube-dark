@@ -219,7 +219,9 @@ async function publishOne(job) {
     if (thumbnailBase64) log('Thumbnail pronta para aplicar (' + (thumbnailBase64.length / 1024).toFixed(0) + ' KB base64).');
 
     const accessToken = await refreshAccessToken(YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, refreshToken);
-    const metadata = video.videoMetadata || fallbackMetadata(video, data);
+    const metadata = video.videoMetadata
+      || job.payload?.video?.video_metadata
+      || fallbackMetadata(video, data);
     const uploaded = await uploadVideoFile(accessToken, localVideo, metadata);
     if (thumbnailBase64) {
       await uploadThumbnail(accessToken, uploaded.videoId, thumbnailBase64);

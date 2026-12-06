@@ -28,7 +28,7 @@ import { setInjectedPexelsKey } from '../src/services/pexelsService.ts';
 import { setInjectedGeminiKeys } from '../src/services/geminiCore.ts';
 import { buildVisualSlotPlan, collectPexelsIds } from '../src/services/visualSceneService.ts';
 import { generateVoiceover } from '../src/services/geminiCore.ts';
-import { resolveAudioProfile } from '../src/services/generationPreferences.ts';
+import { resolveAudioProfile, resolveGenerationProvider } from '../src/services/generationPreferences.ts';
 import { setAgentUserEmail } from '../src/services/agentImages.ts';
 import {
   getConversationalScriptGuidance,
@@ -121,6 +121,8 @@ const SCHEMA = {
   autopilot_logs: true,
   automation_heartbeat: true,
   automation_quota_events: true,
+  agent_jobs: true,
+  agent_api_keys: true,
   lockRpc: true,
 };
 
@@ -145,6 +147,11 @@ async function preflight() {
 
   // Tabela opcional (observabilidade de cota) — ausência não bloqueia o run.
   SCHEMA.automation_quota_events = await tableExists('automation_quota_events');
+
+  // Fila dos agentes locais (OpenCode/Hermes) — opcional: sem ela o pipeline
+  // da nuvem segue normalmente.
+  SCHEMA.agent_jobs = await tableExists('agent_jobs');
+  SCHEMA.agent_api_keys = await tableExists('agent_api_keys');
 
 
   // Probe the lock RPC with a project id that cannot exist: a working RPC
@@ -1873,6 +1880,9 @@ function findRetryableVideo(data, now = Date.now(), youtubeReady = false) {
   const orphan = videos.find((v) => {
     if (!ORPHAN_STATES.includes(v?.status)) return false;
     if (!String(v.id || '').startsWith('auto_')) return false;
+    // Vídeo entregue a um agente local: quem publica é o workflow
+    // agent-publish. Reenfileirar aqui criaria um segundo render.
+    if (v.agentJobId) return false;
     const t = new Date(v.updatedAt || v.createdAt || 0).getTime();
     return now - t > ORPHAN_AFTER_MS;
   });
@@ -1886,6 +1896,266 @@ function findRetryableVideo(data, now = Date.now(), youtubeReady = false) {
   }) || null;
 }
 
+
+// --- AGENTES LOCAIS: VIDEO COMPLETO (OpenCode/Hermes) ---
+// Fluxo pedido:
+//   Gemini escreve o roteiro e a descricao SEO -> o agente escolhido monta
+//   imagens + video + thumbnail -> o workflow agent-publish publica no YouTube.
+// Se o agente nao estiver online, falhar ou estourar o prazo, este runner
+// continua no pipeline Gemini/Pexels/ffmpeg (fallback), sem travar o projeto.
+const AGENT_ONLINE_WINDOW_MS = 2 * 60 * 1000;
+const AGENT_VIDEO_TIMEOUT_MS = Math.max(5 * 60_000, Number(process.env.AGENT_VIDEO_TIMEOUT_MS) || 45 * 60_000);
+const AGENT_POLL_MS = 20_000;
+
+const AGENT_FORMAT_SPECS = {
+  'Landscape 16:9': { orientation: 'horizontal', resolution: '1920x1080', aspect_ratio: '16:9' },
+  'Portrait 9:16 (Shorts)': { orientation: 'vertical', resolution: '1080x1920', aspect_ratio: '9:16' },
+  'Square 1:1': { orientation: 'quadrado', resolution: '1080x1080', aspect_ratio: '1:1' },
+};
+
+function resolveAgentFormat(videoFormat, projectFormat) {
+  const label = videoFormat || projectFormat || 'Landscape 16:9';
+  return { label, ...(AGENT_FORMAT_SPECS[label] || AGENT_FORMAT_SPECS['Landscape 16:9']) };
+}
+
+async function agentKindIsOnline(kind, email) {
+  if (!SCHEMA.agent_api_keys) return false;
+  const since = new Date(Date.now() - AGENT_ONLINE_WINDOW_MS).toISOString();
+  const { data, error } = await supabase
+    .from('agent_api_keys')
+    .select('id,last_used_at')
+    .eq('user_email', normalizeEmail(email))
+    .eq('kind', kind)
+    .is('revoked_at', null)
+    .gte('last_used_at', since)
+    .limit(1);
+  if (error) {
+    log('⚠️', `Não consegui verificar agentes ${kind} online: ${error.message}`);
+    return false;
+  }
+  return Array.isArray(data) && data.length > 0;
+}
+
+async function readAgentJob(jobId) {
+  if (!SCHEMA.agent_jobs || !jobId) return null;
+  const { data, error } = await supabase
+    .from('agent_jobs')
+    .select('id,status,stage,result,error,preferred_kind')
+    .eq('id', jobId)
+    .maybeSingle();
+  if (error) return null;
+  return data || null;
+}
+
+function buildAgentVideoPayload(data, video, script, metadata, format) {
+  const audio = resolveAudioProfile(data);
+  const segments = Array.isArray(script?.segments) ? script.segments : [];
+  return {
+    source: 'darkstream-runner',
+    requested_at: new Date().toISOString(),
+    stage: 'full',
+    project: {
+      id: data.id,
+      title: data.title,
+      description: data.description || null,
+      channel_theme: data.channelTheme,
+      language: data.language || 'pt-BR',
+      default_tone: audio.tone,
+      default_voice: audio.voice,
+      narration_speed: data.narrationSpeed || null,
+      default_duration: data.defaultDuration || null,
+      format: data.defaultFormat || null,
+      max_media_duration_seconds: data.maxMediaDurationSeconds || null,
+      visual_pacing: data.visualPacing || null,
+      visual_source_mix: data.visualSourceMix || null,
+      generation_priority: data.generationPriority || null,
+      audio_style: data.audioStyle || null,
+      resolved_audio: audio,
+      auto_generate_shorts: data.autoGenerateShorts ?? null,
+    },
+    video: {
+      id: video.id,
+      title: video.title,
+      target_duration: video.targetDuration,
+      format: video.format || null,
+      specific_context: video.specificContext || null,
+      thumbnail_url: video.thumbnailUrl || null,
+      video_metadata: metadata || null,
+    },
+    format,
+    script,
+    script_text: segments.map((s) => s.narratorText).join('\n\n'),
+    instructions: {
+      goal: `Gerar o vídeo completo (voz, imagens e montagem) em ${format.resolution} (${format.aspect_ratio}, ${format.orientation}) e a thumbnail 1280x720 com o título/hook do vídeo.`,
+      output_file: 'video.mp4',
+      mime_type: 'video/mp4',
+      thumbnail_file: 'thumbnail.jpg',
+      thumbnail_size: '1280x720',
+      output: 'Envie video.mp4 (video/mp4) e thumbnail.jpg (image/jpeg) pelo agent_upload_url e complete o job com agent_complete. Não publique no YouTube: o agent-publish faz isso.',
+      keep_platform_pipeline: true,
+    },
+  };
+}
+
+async function enqueueAgentVideo(data, video, script, metadata, kind, userEmail) {
+  if (!SCHEMA.agent_jobs) return null;
+  const format = resolveAgentFormat(video.format, data.defaultFormat);
+  const payload = buildAgentVideoPayload(data, video, script, metadata, format);
+  const { data: row, error } = await supabase
+    .from('agent_jobs')
+    .insert({
+      user_email: normalizeEmail(userEmail),
+      project_id: data.id,
+      video_id: video.id,
+      stage: 'full',
+      preferred_kind: kind,
+      payload,
+      max_attempts: 1,
+    })
+    .select('id,status')
+    .single();
+  if (error) {
+    log('⚠️', `Não consegui enfileirar o vídeo para ${kind}: ${error.message}`);
+    return null;
+  }
+  return row;
+}
+
+async function waitAgentVideoJob(jobId, projectId) {
+  const deadline = Date.now() + AGENT_VIDEO_TIMEOUT_MS;
+  let lastLockRenew = Date.now();
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, AGENT_POLL_MS));
+    if (Date.now() - lastLockRenew > 5 * 60_000) {
+      await renewLock(projectId);
+      lastLockRenew = Date.now();
+    }
+    const job = await readAgentJob(jobId);
+    if (!job) return { status: 'missing' };
+    if (job.status === 'succeeded' || job.status === 'failed' || job.status === 'canceled') return job;
+  }
+  return { status: 'timeout' };
+}
+
+/**
+ * Tenta entregar o video ao agente escolhido. Retorna `handled: true` quando o
+ * agent-publish vai publicar (nada mais a fazer aqui) e `handled: false` quando
+ * o pipeline da nuvem deve continuar.
+ */
+async function delegateVideoToAgent({ data, videoId, script, metadata, provider, userEmail, resumeVideo }) {
+  const video = (data.videos || []).find((v) => v.id === videoId);
+  if (!video) return { handled: false };
+
+  // Ja existe job deste video: nao reenfileira (evita render duplicado).
+  if (resumeVideo?.agentJobId) {
+    const existing = await readAgentJob(resumeVideo.agentJobId);
+    if (existing && ['queued', 'claimed', 'running', 'succeeded'].includes(existing.status)) {
+      log('🤖', `Vídeo já está com o agente ${resumeVideo.agentKind || provider} (job ${existing.id.slice(0, 8)}, ${existing.status}). Publicação fica com o agent-publish.`);
+      return { handled: true };
+    }
+    if (existing && (existing.status === 'failed' || existing.status === 'canceled')) {
+      log('🤖', `Job anterior do agente ${existing.status}; tentando novamente ou caindo no padrão.`);
+    }
+  }
+
+  if (!SCHEMA.agent_jobs || !SCHEMA.agent_api_keys) {
+    log('⚠️', 'Fila de agentes não instalada no Supabase — seguindo no pipeline padrão.');
+    return { handled: false };
+  }
+
+  if (!(await agentKindIsOnline(provider, userEmail))) {
+    log('🤖', `Nenhum agente ${provider} online nos últimos 2 min — seguindo no Gemini/Pexels/ffmpeg (fallback).`);
+    return { handled: false };
+  }
+
+  // Descricao SEO do Gemini antes de entregar: o agent-publish publica com
+  // video.videoMetadata, entao ela ja precisa existir.
+  let seo = metadata || null;
+  if (!seo || !(seo.youtubeDescription || seo.description)) {
+    try {
+      seo = await stepMetadata(video.title || data.channelTheme, script, data);
+    } catch (err) {
+      log('⚠️', `Descrição SEO falhou (${err.message}); o agente publica com o texto do roteiro.`);
+    }
+  }
+  const normalized = seo ? {
+    youtubeTitle: seo.youtubeTitle || seo.title || video.title,
+    youtubeDescription: seo.youtubeDescription || seo.description || '',
+    tags: seo.tags || [],
+    categoryId: seo.categoryId || '22',
+    visibility: seo.visibility || 'public',
+  } : null;
+
+  const job = await enqueueAgentVideo(data, video, script, normalized, provider, userEmail);
+  if (!job) return { handled: false, metadata: seo };
+
+  await updateRunnerVideo(data.id, data, videoId, {
+    agentJobId: job.id,
+    agentKind: provider,
+    videoMetadata: normalized || undefined,
+    title: normalized?.youtubeTitle || video.title,
+    status: 'SCRIPTING',
+    lastError: undefined,
+    standbyInfo: undefined,
+  }, 'Vídeo enviado ao agente local');
+
+  await safeInsertAutopilotLog({
+    project_id: data.id,
+    status: 'running',
+    message: `Vídeo enviado para o agente ${provider} (job ${job.id.slice(0, 8)}). O agente monta imagens, vídeo e thumbnail; a publicação fica com o agent-publish.`,
+    step: 'render',
+    video_title: normalized?.youtubeTitle || video.title,
+    runner: 'github-actions',
+  });
+  log('🤖', `Aguardando ${provider} renderizar o vídeo (job ${job.id.slice(0, 8)})...`);
+
+  const finished = await waitAgentVideoJob(job.id, data.id);
+  if (finished?.status === 'succeeded') {
+    // O agent-publish roda a cada 10 min e pode ter publicado enquanto
+    // esperávamos. Nesse caso não regravar o vídeo por cima do PUBLISHED.
+    const { data: freshRow } = await supabase.from('projects').select('data').eq('id', data.id).maybeSingle();
+    const freshVideo = (freshRow?.data?.videos || []).find((v) => v.id === videoId);
+    if (freshVideo?.status === 'PUBLISHED' || freshVideo?.youtubeUrl) {
+      log('✅', 'O agent-publish já publicou este vídeo no YouTube.');
+      return { handled: true, metadata: seo };
+    }
+    await updateRunnerVideo(data.id, data, videoId, {
+      status: 'VIDEO_GENERATED',
+      agentJobId: job.id,
+      agentKind: provider,
+      videoMetadata: normalized || undefined,
+      lastError: undefined,
+      standbyInfo: undefined,
+    }, 'Vídeo renderizado pelo agente');
+    log('✅', `Vídeo pronto pelo agente ${provider}. A publicação no YouTube será feita pelo agent-publish.`);
+    await safeInsertAutopilotLog({
+      project_id: data.id,
+      status: 'success',
+      message: `Agente ${provider} entregou o vídeo. A descrição SEO e a publicação no YouTube são feitas pelo agent-publish.`,
+      step: 'render',
+      video_title: normalized?.youtubeTitle || video.title,
+      runner: 'github-actions',
+    });
+    return { handled: true, metadata: seo };
+  }
+
+  // Falhou/estourou: cancela o job e libera o pipeline da nuvem.
+  if (finished && ['queued', 'claimed', 'running'].includes(finished.status)) {
+    await supabase
+      .from('agent_jobs')
+      .update({ status: 'canceled', error: 'Runner seguiu no fallback da nuvem', finished_at: new Date().toISOString() })
+      .eq('id', job.id)
+      .in('status', ['queued', 'claimed', 'running']);
+  }
+  log('⚠️', `Agente ${provider} não concluiu (${finished?.status || 'timeout'}); seguindo no pipeline padrão.`);
+  await updateRunnerVideo(data.id, data, videoId, {
+    agentJobId: undefined,
+    agentKind: undefined,
+    status: 'SCRIPTING',
+    lastError: `Agente ${provider} não concluiu; renderizado na nuvem.`,
+  }, 'Fallback para a nuvem');
+  return { handled: false, metadata: seo };
+}
 
 // --- YOUTUBE TOKEN HEALTH ---
 // Checked BEFORE generating anything, so we never burn 10 minutes of compute
@@ -2191,6 +2461,35 @@ async function processProject(projectRow) {
     await updateRunnerVideo(projectId, data, videoId, { script, status: 'SCRIPTING' }, 'Script saved');
 
 
+    // Step 2.5: fluxo "OpenCode/Hermes monta o vídeo".
+    // O Gemini já escreveu o roteiro; se o projeto escolheu um agente para o
+    // vídeo, ele recebe imagens+montagem+thumbnail e devolve o MP4. A
+    // descrição SEO é gerada aqui e o agent-publish publica no YouTube.
+    let delegatedMetadata = null;
+    const explicitVideoProvider = data.generationPriority?.video;
+    let videoProvider = resolveGenerationProvider(data.generationPriority, 'video');
+    if (videoProvider === 'auto' && explicitVideoProvider === undefined) {
+      const imagesProvider = resolveGenerationProvider(data.generationPriority, 'images');
+      if (imagesProvider !== 'auto') videoProvider = imagesProvider;
+    }
+    if (videoProvider !== 'auto') {
+      currentStep = 'render';
+      const delegated = await delegateVideoToAgent({
+        data,
+        videoId,
+        script,
+        metadata: resumeVideo?.videoMetadata || null,
+        provider: videoProvider,
+        userEmail: projectRow.user_email,
+        resumeVideo,
+      });
+      if (delegated.handled) {
+        log('🎉', 'Vídeo entregue ao fluxo do agente local. Encerrando este projeto por aqui (agent-publish assume).');
+        return true;
+      }
+      delegatedMetadata = delegated.metadata || null;
+    }
+
     // Step 3: Voice/Narration
     currentStep = 'voice';
     await safeInsertAutopilotLog({ project_id: projectId, status: 'running', message: 'Gerando narração', step: currentStep, video_title: videoTitle, runner: 'github-actions' });
@@ -2213,10 +2512,20 @@ async function processProject(projectRow) {
     // Step 5 (thumbnail) agora vem DEPOIS do render — a thumbnail é feita de um
     // corte do vídeo renderizado. Ver bloco pós-render.
 
-    // Step 6: Metadata — reused on resume
+    // Step 6: Metadata — reused on resume (ou já gerada antes de entregar ao agente)
     currentStep = 'metadata';
     let metadata;
-    if (isResume && resumeVideo.videoMetadata?.youtubeTitle) {
+    if (delegatedMetadata) {
+      metadata = {
+        ...delegatedMetadata,
+        youtubeTitle: delegatedMetadata.youtubeTitle || delegatedMetadata.title || videoTitle,
+        youtubeDescription: delegatedMetadata.youtubeDescription || delegatedMetadata.description || '',
+        tags: delegatedMetadata.tags || [],
+        categoryId: delegatedMetadata.categoryId || '22',
+        visibility: delegatedMetadata.visibility || 'public',
+      };
+      log('♻️', 'Metadados SEO reaproveitados (gerados antes da renderização)');
+    } else if (isResume && resumeVideo.videoMetadata?.youtubeTitle) {
       metadata = { ...resumeVideo.videoMetadata, title: resumeVideo.videoMetadata.youtubeTitle };
       log('♻️', 'Metadados reaproveitados do vídeo em standby');
     } else {
