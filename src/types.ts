@@ -174,6 +174,22 @@ export interface ScheduleSettings {
 
 export type VisualPacingStyle = 'static' | 'dynamic' | 'fast-cuts' | 'cinematic' | 'minimalist' | 'surreal' | 'vintage' | 'cyberpunk';
 
+/**
+ * Quem gera a midia do projeto.
+ *  - 'auto'     = padrao da plataforma (imagens: Pexels/Gemini; audio: Gemini TTS)
+ *  - 'opencode' / 'hermes' = agentes locais, via fila (agent-gateway), com
+ *    fallback automatico para o padrao quando nenhum agente assume o job.
+ */
+export type GenerationProvider = 'auto' | 'opencode' | 'hermes';
+
+export interface GenerationPriority {
+  images: GenerationProvider;
+  audio: GenerationProvider;
+}
+
+/** Presets de entrega de voz/musica. 'project' = usa os campos do projeto. */
+export type AudioStyleId = 'project' | 'cinematic-dark' | 'documentary' | 'energetic' | 'warm-story' | 'suspense';
+
 export interface VisualPacingSettings {
   minImagesPer5Sec: number;
   maxImagesPer5Sec: number;
@@ -204,6 +220,11 @@ export interface Project {
   maxMediaDurationSeconds?: number;
   visualSourceMix?: VisualSourceMix;
   visualPacing?: VisualPacingSettings;
+
+  /** Prioridade de geracao por etapa. Ausente = 'auto' (padrao da plataforma). */
+  generationPriority?: GenerationPriority;
+  /** Preset de voz/trilha. Ausente ou 'project' = usa defaultVoice/defaultTone. */
+  audioStyle?: AudioStyleId;
 
   usedIdeas?: string[];
   ideas?: ProjectIdea[];
