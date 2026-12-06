@@ -60,7 +60,7 @@ jobs:
 
       - name: Set Edge Function secrets
         run: |
-          supabase secrets set \
+          supabase secrets set --yes \
             GOOGLE_CLIENT_ID=${{ secrets.VITE_GOOGLE_CLIENT_ID }} \
             YOUTUBE_CLIENT_SECRET=${{ secrets.YOUTUBE_CLIENT_SECRET }} \
             GOOGLE_CLIENT_SECRET=${{ secrets.YOUTUBE_CLIENT_SECRET }} \
