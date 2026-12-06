@@ -42,6 +42,66 @@ const WORKDIR = path.resolve(process.env.DSK_WORKDIR || '.agent-jobs');
 const RENDER_CMD = (process.env.DSK_RENDER_CMD || '').trim();
 const ONCE = process.env.DSK_ONCE === '1';
 
+// Prompt curto: o agente le agent-task.md na propria pasta do job.
+const AGENT_PROMPT =
+  'Leia o arquivo agent-task.md nesta pasta e execute exatamente a tarefa descrita. ' +
+  'Gere os arquivos pedidos dentro de output/ com os nomes indicados. Nao publique no YouTube.';
+
+function findInPath(names) {
+  const dirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      try {
+        if (fs.existsSync(candidate)) return candidate;
+      } catch { /* ignora diretorios invalidos */ }
+    }
+  }
+  return null;
+}
+
+/**
+ * Descobre o agente local instalado no PC. Ordem: DSK_RENDER_CMD ->
+ * opencode (PATH, app desktop ou ~/.opencode) -> hermes.
+ * Sem nenhum deles o worker cai no modo assistido (espera o arquivo).
+ */
+function detectLocalAgent() {
+  if (RENDER_CMD) return { kind: 'custom', command: RENDER_CMD };
+
+  const localApp = process.env.LOCALAPPDATA || '';
+  const home = process.env.USERPROFILE || '';
+
+  const opencode =
+    process.env.DSK_OPENCODE_CMD ||
+    findInPath(['opencode.exe', 'opencode.cmd', 'opencode.bat', 'opencode']) ||
+    [
+      path.join(localApp, 'Programs', 'ai.opencode.desktop', 'resources', 'opencode-cli.exe'),
+      path.join(localApp, 'Programs', 'opencode', 'opencode.exe'),
+      path.join(home, '.opencode', 'bin', 'opencode.exe'),
+      path.join(home, '.local', 'bin', 'opencode.exe'),
+    ].find((candidate) => candidate && fs.existsSync(candidate));
+
+  if (opencode) {
+    return { kind: 'opencode', command: '"' + opencode + '" run --auto "' + AGENT_PROMPT + '"' };
+  }
+
+  const hermes =
+    process.env.DSK_HERMES_CMD ||
+    findInPath(['hermes.exe', 'hermes.cmd', 'hermes.bat', 'hermes']) ||
+    [
+      path.join(localApp, 'hermes', 'bin', 'hermes.exe'),
+      path.join(home, '.hermes', 'bin', 'hermes.exe'),
+    ].find((candidate) => candidate && fs.existsSync(candidate));
+
+  if (hermes) {
+    return { kind: 'hermes', command: '"' + hermes + '" -z "' + AGENT_PROMPT + '" --yolo' };
+  }
+
+  return { kind: null, command: '' };
+}
+
+const LOCAL_AGENT = detectLocalAgent();
+
 const DEFAULT_FORMAT = 'Landscape 16:9';
 const FORMAT_SPECS = {
   'Landscape 16:9': { orientation: 'horizontal', resolution: '1920x1080', aspect_ratio: '16:9' },
@@ -153,6 +213,9 @@ function buildTaskMarkdown(job, outFile, spec) {
       'Gere uma imagem 1280x720 (16:9) com o gancho do video em texto curto e legivel,',
       'alto contraste e estilo clickbait. Nao gere video nesta etapa.',
       'Salve em: ' + outFile,
+      '',
+      'Se nao houver ferramenta de imagem disponivel, use PowerShell + System.Drawing',
+      '(Windows) para desenhar o fundo e o texto e salvar como JPEG no caminho acima.',
       '',
     );
   }
@@ -294,8 +357,8 @@ async function processJob(job) {
       .then((r) => { if (r && r.canceled) canceled = true; });
     if (canceled) throw Object.assign(new Error('Job cancelado pelo dono'), { canceled: true });
 
-    if (RENDER_CMD) {
-      await runCommand(RENDER_CMD, jobDir, outFile);
+    if (LOCAL_AGENT.command) {
+      await runCommand(LOCAL_AGENT.command, jobDir, outFile);
     } else {
       log('Modo assistido: rode seu agente apontando para', jobDir);
       log('A saida (' + spec.label + ') deve ser salva em', outFile);
@@ -358,6 +421,7 @@ async function main() {
   const me = await api('agent_whoami');
   const agent = me.agent || {};
   log('Conectado como', agent.name || '(sem nome)', '(' + agent.kind + ')', '-', agent.user_email);
+  log('Agente local:', LOCAL_AGENT.kind ? LOCAL_AGENT.kind + ' -> ' + LOCAL_AGENT.command : 'nenhum encontrado (modo assistido)');
 
   process.on('SIGINT', () => {
     log('Encerrando worker.');
