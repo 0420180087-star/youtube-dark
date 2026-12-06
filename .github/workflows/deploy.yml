@@ -102,6 +102,17 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
 
+      # Fumaca: a funcao tem que estar no ar e recusar chamada sem credencial.
+      # 401 = deploy ok; 404 = nao publicada; 5xx = funcao quebrada.
+      - name: Smoke test agent-gateway
+        run: |
+          code=$(curl -s -o /tmp/gateway.out -w "%{http_code}" -X POST \
+            "https://${{ secrets.SUPABASE_PROJECT_REF }}.supabase.co/functions/v1/agent-gateway" \
+            -H "Content-Type: application/json" -d '{"action":"status"}')
+          echo "agent-gateway respondeu HTTP $code"
+          head -c 200 /tmp/gateway.out || true
+          test "$code" = "401"
+
   build-and-deploy:
     runs-on: ubuntu-latest
     needs: supabase-deploy
