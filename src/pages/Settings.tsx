@@ -6,6 +6,7 @@ import { Settings as SettingsIcon, User, Key, Shield, LogOut, Save, CheckCircle,
 import { getKeyStatus, clearExhaustedKeys } from '../services/geminiService';
 import { getUserSettings, saveUserSettings, renewGoogleToken } from '../services/userDataService';
 import { sendKeysToAutomation, getKeyDropStatus } from '../services/keyDropService';
+import { LocalAgentsPanel } from '../components/LocalAgentsPanel';
 
 type CloudSyncState = 'unknown' | 'checking' | 'synced' | 'pending' | 'local_only' | 'error';
 
@@ -628,6 +629,8 @@ export const Settings: React.FC = () => {
                         </div>
                     </div>
                 </section>
+
+                <LocalAgentsPanel />
 
                 <div className="flex justify-end pt-4">
                     <button 
