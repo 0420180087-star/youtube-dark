@@ -139,21 +139,29 @@ serve(async (req) => {
         const leaseUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString()
 
         if (action === 'agent_heartbeat') {
-          await admin.from('agent_jobs').update({
+          // O filtro por status evita "ressuscitar" um job que o dono cancelou
+          // enquanto o agente trabalhava. Sem linhas atualizadas = cancelado.
+          const { data: updated } = await admin.from('agent_jobs').update({
             status: job.status === 'claimed' ? 'running' : job.status,
             lease_until: leaseUntil, updated_at: now,
-          }).eq('id', jobId)
+          }).eq('id', jobId).in('status', ['claimed', 'running']).select('status')
+          if (!updated || updated.length === 0) {
+            return json({ ok: false, canceled: true }, 200, CORS)
+          }
           return json({ ok: true, lease_until: leaseUntil }, 200, CORS)
         }
 
         if (action === 'agent_progress') {
           const progress = Math.max(0, Math.min(100, Math.round(Number(body.progress) || 0)))
           const message = String(body.message || '').slice(0, 500)
-          await admin.from('agent_jobs').update({
+          const { data: updated } = await admin.from('agent_jobs').update({
             status: 'running', progress,
             progress_message: message || job.progress_message,
             lease_until: leaseUntil, updated_at: now,
-          }).eq('id', jobId)
+          }).eq('id', jobId).in('status', ['claimed', 'running']).select('id')
+          if (!updated || updated.length === 0) {
+            return json({ ok: false, canceled: true }, 200, CORS)
+          }
           if (message) {
             await admin.from('agent_job_events').insert({ job_id: jobId, agent_id: agentId, level: 'info', message })
           }
@@ -183,10 +191,13 @@ serve(async (req) => {
           const videoPath = String(result.video_path || '')
           if (!videoPath) return json({ error: 'result.video_path obrigatorio' }, 400, CORS)
           if (!videoPath.startsWith(userEmail + '/')) return json({ error: 'video_path fora da pasta do usuario' }, 403, CORS)
-          await admin.from('agent_jobs').update({
+          const { data: updated } = await admin.from('agent_jobs').update({
             status: 'succeeded', progress: 100, progress_message: 'Video pronto',
             result, error: null, finished_at: now, lease_until: null, updated_at: now,
-          }).eq('id', jobId)
+          }).eq('id', jobId).in('status', ['claimed', 'running']).select('id')
+          if (!updated || updated.length === 0) {
+            return json({ error: 'Job cancelado pelo dono; video nao registrado' }, 409, CORS)
+          }
           await admin.from('agent_job_events').insert({
             job_id: jobId, agent_id: agentId, level: 'success',
             message: 'Job concluido: ' + videoPath,
