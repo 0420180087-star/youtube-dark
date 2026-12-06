@@ -409,7 +409,10 @@ export const Settings: React.FC = () => {
                                     <RefreshCw className={`w-3.5 h-3.5 ${isTesting ? 'animate-spin' : ''}`} /> Testar o que a automação vê
                                 </button>
 
-                                {cloudSync !== 'synced' && cloudSync !== 'pending' && (
+                                {/* Até "pending" (pacote na fila da automação) fica
+                                    disponível: se a sessão Google tiver vencido,
+                                    é este clique que renova e reenvia. */}
+                                {cloudSync !== 'synced' && (
                                     <button
                                         onClick={() => syncToCloud(apiKeys, pexelsKey, true)}
                                         disabled={isSyncing}
