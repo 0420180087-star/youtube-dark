@@ -102,6 +102,40 @@ function detectLocalAgent() {
 
 const LOCAL_AGENT = detectLocalAgent();
 
+// Ferramentas locais que o agente pode usar (Hermes Studio / Blender).
+const USER_HOME = process.env.USERPROFILE || '';
+const LOCAL_APP = process.env.LOCALAPPDATA || '';
+const SKILL_DIR = path.join(USER_HOME, '.config', 'opencode', 'skills', 'video-blender');
+const HERMES_TOOLS = path.join(LOCAL_APP, 'Hermes', 'tools');
+
+function firstExistingDir(parent, prefix) {
+  try {
+    const hit = fs.readdirSync(parent).find((name) => name.startsWith(prefix));
+    return hit ? path.join(parent, hit) : '';
+  } catch { return ''; }
+}
+
+const FFMPEG_DIR = (() => {
+  const dir = path.join(HERMES_TOOLS, 'ffmpeg-9.0.1-win32-x64', 'bin');
+  if (fs.existsSync(path.join(dir, 'ffmpeg.exe'))) return dir;
+  const alt = firstExistingDir(HERMES_TOOLS, 'ffmpeg-');
+  return alt ? path.join(alt, 'bin') : '';
+})();
+const PYTHON_BIN = (() => {
+  const exact = path.join(HERMES_TOOLS, 'python-3.14.9+20261021-win32-x64', 'python.exe');
+  if (fs.existsSync(exact)) return exact;
+  const alt = firstExistingDir(HERMES_TOOLS, 'python-');
+  return alt ? path.join(alt, 'python.exe') : '';
+})();
+const BLENDER_BIN = (() => {
+  const exact = path.join(LOCAL_APP, 'Programs', 'Blender Foundation', 'blender-5.3.0-windows-x64', 'blender.exe');
+  if (fs.existsSync(exact)) return exact;
+  const base = path.join(LOCAL_APP, 'Programs', 'Blender Foundation');
+  const alt = firstExistingDir(base, 'blender-');
+  return alt ? path.join(alt, 'blender.exe') : '';
+})();
+const HAS_VIDEO_SKILL = fs.existsSync(path.join(SKILL_DIR, 'SKILL.md'));
+
 const DEFAULT_FORMAT = 'Landscape 16:9';
 const FORMAT_SPECS = {
   'Landscape 16:9': { orientation: 'horizontal', resolution: '1920x1080', aspect_ratio: '16:9' },
@@ -232,6 +266,25 @@ function buildTaskMarkdown(job, outFile, spec) {
       '',
     );
   }
+  if ((job.stage === 'full' || job.stage === 'render' || !job.stage) && HAS_VIDEO_SKILL) {
+    lines.push(
+      '## Video (skill video-blender)',
+      '',
+      'Voce tem a skill instalada em: ' + SKILL_DIR,
+      'Leia o SKILL.md dela e siga o fluxo: build -> render -> audio -> montagem.',
+      '',
+      'Ferramentas desta maquina:',
+      '    Blender: ' + (BLENDER_BIN || '(nao encontrado)'),
+      '    ffmpeg/ffprobe: ' + (FFMPEG_DIR || '(nao encontrado)'),
+      '    Python: ' + (PYTHON_BIN || '(nao encontrado)'),
+      '',
+      'Escolha a categoria da skill que combine com o tema (2d, 3d, anim-cidade, real-posto).',
+      'Narracao em pt-BR: PowerShell + System.Speech com a voz "Microsoft Maria Desktop";',
+      'gere um WAV por trecho e una ao video com o ffmpeg.',
+      'Salve o MP4 final em ' + outFile + '.',
+      '',
+    );
+  }
   lines.push('Nao publique no YouTube: o workflow agent-publish faz isso (somente etapas full/render).', '');
   if (instructions.goal) {
     lines.push('## Instrucoes da plataforma', '', String(instructions.goal), '');
@@ -268,7 +321,12 @@ function runCommand(command, jobDir, outFile) {
     const child = spawn(cmd, {
       shell: true,
       cwd: jobDir,
-      env: { ...process.env, DSK_JOB_DIR: jobDir, DSK_OUT: outFile },
+      env: {
+        ...process.env,
+        DSK_JOB_DIR: jobDir,
+        DSK_OUT: outFile,
+        PATH: FFMPEG_DIR ? FFMPEG_DIR + path.delimiter + (process.env.PATH || '') : process.env.PATH,
+      },
       stdio: 'inherit',
     });
     child.on('error', reject);
