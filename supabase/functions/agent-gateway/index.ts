@@ -20,7 +20,10 @@ const ALLOWED_STAGES = ['full', 'voice', 'images', 'render', 'thumbnail']
 const getCorsHeaders = (req: Request) => {
   const origin = req.headers.get('origin') ?? ''
   const allowed = Deno.env.get('ALLOWED_ORIGIN') ?? ''
-  const allowOrigin = !allowed || allowed === '*' ? '*'
+  // SECURITY (revisão 2026-12-08): sem ALLOWED_ORIGIN configurado, NÃO
+  // liberar '*'. Ver exchange-code para o motivo.
+  const allowOrigin = !allowed ? 'null'
+    : allowed === '*' ? 'null'
     : origin === allowed ? origin
     : 'null'
   return {
@@ -31,7 +34,7 @@ const getCorsHeaders = (req: Request) => {
 }
 
 const json = (body: unknown, status: number, CORS: Record<string, string>) =>
-  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
 
 const sha256Hex = async (value: string) => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
@@ -54,13 +57,24 @@ const sanitizeName = (value: unknown) => {
 
 async function verifyGoogleToken(token: string): Promise<string | null> {
   try {
+    // SECURITY (revisão 2026-12-08): conferir a audiência do token — ver
+    // user-data para o motivo (userinfo aceita token de qualquer app Google).
+    const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/tokeninfo', {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!infoRes.ok) return null
+    const info = await infoRes.json()
+    const expectedAud = Deno.env.get('GOOGLE_CLIENT_ID') || ''
+    if (expectedAud && info?.aud && info.aud !== expectedAud) return null
+    if (info?.email) return String(info.email).trim().toLowerCase()
     const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: 'Bearer ' + token },
       signal: AbortSignal.timeout(10_000),
     })
     if (!res.ok) return null
-    const info = await res.json()
-    const email = String(info?.email || '').trim().toLowerCase()
+    const me = await res.json()
+    const email = String(me?.email || '').trim().toLowerCase()
     return email || null
   } catch {
     return null
@@ -275,6 +289,12 @@ serve(async (req) => {
     if (action === 'enqueue_job') {
       const projectId = String(body.project_id || '').trim()
       if (!projectId) return json({ error: 'project_id obrigatorio' }, 400, CORS)
+      // SECURITY (revisão 2026-12-08): o projeto tem que ser do usuário
+      // que está enfileirando. Sem isso, qualquer usuário autenticado
+      // podia apontar um job para o projeto de outra pessoa e publicar
+      // o próprio vídeo no canal dela (o agent-publish confia no job).
+      const { data: owned } = await admin.from('projects').select('id').eq('id', projectId).eq('user_email', email).maybeSingle()
+      if (!owned) return json({ error: 'Projeto nao encontrado ou nao pertence a voce' }, 403, CORS)
       const stage = ALLOWED_STAGES.includes(String(body.stage)) ? String(body.stage) : 'full'
       const preferred = body.preferred_kind == null ? 'opencode'
         : (ALLOWED_KINDS.includes(String(body.preferred_kind)) ? String(body.preferred_kind) : null)
@@ -333,6 +353,14 @@ serve(async (req) => {
       const { data: job } = await admin.from('agent_jobs').select('result').eq('id', jobId).eq('user_email', email).maybeSingle()
       const path = String(job?.result?.video_path || '')
       if (!path) return json({ error: 'Job ainda nao tem video' }, 404, CORS)
+      // SECURITY (revisão 2026-12-08): o video_path vem do `result` que o
+      // agente local gravou. Sem checar o prefixo, um agente comprometido
+      // podia apontar o path para o vídeo de OUTRO usuário e o dono
+      // receberia uma URL assinada dele. O agent_complete já valida o
+      // prefixo na gravação; aqui é a segunda barreira.
+      if (!path.startsWith(email + '/') || path.includes('..')) {
+        return json({ error: 'video fora da pasta do usuario' }, 403, CORS)
+      }
       const { data: signed, error } = await admin.storage.from(BUCKET).createSignedUrl(path, 3600)
       if (error) return json({ error: error.message }, 500, CORS)
       return json({ url: signed?.signedUrl, path }, 200, CORS)
