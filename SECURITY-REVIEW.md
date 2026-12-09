@@ -255,3 +255,116 @@ Todas as falhas corrigíveis sem redesenhar o app foram corrigidas nesta revisã
 ## Como voltar atrás
 
 O backup original está em `~/workspace/youtube-dark-backup-original-2026-12-08` (fora do repositório, não vai para o GitHub). Para reverter um arquivo, copie a versão do backup por cima. Para reverter o banco, as policies antigas estão no histórico do git (migration 005 original) — mas **não** reverta a correção de RLS sem entender o risco (Crítica 1).
+
+---
+
+## Atualização 2026-12-09 — PENDENTE 1 resolvido (e PENDENTE 4)
+
+> Rodada feita localmente a pedido da dona ("se voce conseguir fazer agora já
+> faça"). **Ainda não está no ar**: entra no próximo deploy, que aplica a
+> migration 008, publica a Edge Function `project-data` e só depois builda o
+> frontend novo. Backup do estado anterior a esta rodada:
+> `~/workspace/youtube-dark-backup-before-rls-2026-12-09` (fora do repo).
+
+### O que mudou
+
+- **Nova Edge Function `supabase/functions/project-data/index.ts`** — mesmo
+  padrão da `user-data`: CORS restrito por `ALLOWED_ORIGIN` (sem `*`),
+  `Cache-Control: no-store`, token do Google conferido via `tokeninfo`
+  (audiência **tem** que ser `GOOGLE_CLIENT_ID` quando configurado) +
+  `userinfo`; o e-mail verificado é a identidade e o `expected_email` do
+  body só é aceito se for igual. `service_role` só no servidor. Ações em
+  allowlist, limites de ids (200), logs (100) e tamanho (projeto até
+  10 MiB de JSON — o frontend já remove os blobs pesados antes de salvar;
+  corpo até 12 MiB). Erros em JSON, sem detalhe interno.
+- **Frontend não acessa mais as tabelas direto.** Novo serviço
+  `src/services/projectDataService.ts` (reusa a obtenção/renovação de token
+  do `userDataService`, retornos `{ data, error }` como antes). Migrados:
+  `ProjectContext` (leitura lite/full, upsert/sync, metas, lote por ids,
+  apagar projeto+logs, lock acquire/release), `AuthContext`
+  (`user_profiles`), `Scheduler` e `AutomationTestPanel` (logs/heartbeat/
+  lock/vídeo), `AutomationHealth` (schema via ação `health`, sem probe de
+  lock no navegador; se a função ainda não estiver publicada, o painel
+  mostra aviso, não trava), `keyDropService` (pacote de chaves e leituras
+  de heartbeat) e `geminiCore` (evento de cota). `set_session_email` não é
+  mais chamada e foi removida do `supabaseClient.ts` (o cliente anon ficou
+  só como sinal de "nuvem configurada" para a UI).
+- **Migration `008_project_rls_lockdown.sql`** (idempotente): drop de todas
+  as policies de `projects`, `user_profiles` e `autopilot_logs`,
+  `REVOKE ALL ... FROM anon, authenticated`, `GRANT ALL ... TO
+  service_role`, RLS continua ligado. Também revoga o execute público de
+  `acquire_autopilot_lock` / `release_autopilot_lock` / `set_session_email`
+  (lock agora só via Edge Function com dono conferido, ou runner com
+  service_role).
+- **`automation_heartbeat` e `automation_quota_events` também entraram no
+  lockdown** (decisão desta rodada): o heartbeat expunha linhas
+  `keys:<email>` com status por usuário e a cota expunha e-mail + chave
+  mascarada de todo mundo para a chave anon. As leituras do painel e a
+  escrita de cota do navegador passaram para a `project-data`; o runner já
+  escrevia com service_role. A leitura da chave pública do runner continua
+  funcionando, mas só para usuário logado.
+- **`bootstrap.sql` e `automation_reliability.sql` atualizados** para não
+  recriarem policies permissivas nem grants anon (o segundo roda depois do
+  `db push` em todo deploy — sem isso ele desfaria a 008).
+  `agent_gateway.sql` e `dispatch_cron.sql` foram conferidos e não reabrem
+  nada. Migrations antigas não foram reescritas (histórico já aplicado).
+- **`deploy.yml`** publica a `project-data` (antes do build do frontend,
+  como as outras) com smoke test: sem credencial tem que responder 401.
+- **PENDENTE 4 resolvido** em `scripts/automation-runner.js`: acabou o
+  fallback que aceitava pacote de chaves sem token válido no "primeiro
+  cadastro". Agora o pacote só é aplicado com token válido, audiência
+  conferida e e-mail igual; sem `GOOGLE_CLIENT_ID` no runner, recusa com
+  mensagem clara. Se o token expirar antes do cron rodar, o pacote é
+  recusado (status em Configurações mostra o motivo) e a pessoa entra de
+  novo e salva outra vez — o app já força token novo ao salvar.
+- Teste de sync (`ProjectContext.sync.test.tsx`) atualizado para mockar o
+  `projectDataService` no lugar do cliente Supabase, mantendo os cenários
+  de merge. Não foi executado nesta rodada (verificação só estática).
+
+### Riscos / janela do deploy
+
+- A migration 008 roda **antes** do frontend novo no deploy: aba aberta com
+  o bundle antigo para de sincronizar até recarregar (dados locais no
+  IndexedDB não se perdem). Recarregue a página depois do deploy.
+- A sincronização de projetos agora exige sessão de login do app válida
+  (igual às chaves): se o token não renovar sozinho, listar/salvar/pull e o
+  lock falham com aviso e o app segue local até "Entrar novamente e
+  sincronizar".
+- Se a `project-data` não estiver publicada ou a sessão expirar, o lock do
+  autopilot no navegador **não** é obtido e o pipeline não roda (antes, em
+  erro de RPC, ele seguia sem lock). É o comportamento seguro contra
+  execução duplicada, mas confira no teste manual.
+- Tetos novos: projeto > 10 MiB de JSON (sem blobs) ou mais de 500 projetos
+  na conta passam a falhar/truncar na sincronização — bem acima do uso
+  atual, registrado aqui para não ser surpresa.
+
+### Testes manuais necessários após o deploy
+
+1. Login e recarregar a página (sessão renova; projetos listam da nuvem).
+2. Abrir um projeto, editar algo, esperar o sync e recarregar — mudança
+   persiste. Criar projeto novo e apagar um projeto de teste (some da
+   nuvem e os logs dele também).
+3. Rodar o Auto Post no navegador (lock obtido e liberado no fim) e
+   conferir o botão de destravar manual, se aparecer.
+4. Scheduler: logs remotos aparecem. Painel de saúde: schema OK, cota e
+   heartbeat OK. Painel de teste da automação: heartbeat, lock, logs e
+   vídeo atual aparecem.
+5. Salvar chaves em Configurações e confirmar que o runner aplica
+   (status "ok"); depois, se possível, confirmar que um pacote salvo com
+   sessão expirada é recusado com a mensagem de re-login.
+6. Um ciclo completo do cron (auto-post) criando/publicando vídeo e
+   gravando logs — o runner não mudou de caminho (service_role), mas é o
+   teste que fecha a rodada.
+
+### Continua pendente (não mexido nesta rodada)
+
+- PENDENTE 2: criptografia em repouso de `user_settings`/`project_auth`.
+- PENDENTE 3: tokens em `localStorage` (migrar para memória/IndexedDB com
+  chave não extraível) e CSP/headers na hospedagem.
+- Rate limiting nas Edge Functions (hoje só validação + tetos de tamanho).
+- PENDENTE 8: dependências (`npm audit`/atualizações).
+- PENDENTE 9: remover `youtube-dark-modified.zip` do repo.
+- PENDENTE 10: `npm ci` nos workflows (sincronizar lockfile antes).
+- Rotação das chaves Gemini/Pexels antigas: a dona decidiu não rotacionar
+  em 2026-12-09, aceitando o risco residual registrado no topo deste
+  relatório.
