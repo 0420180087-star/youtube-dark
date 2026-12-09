@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LayoutDashboard, Film, Calendar, Settings, Youtube, Zap, Menu, X, Bot, AlertTriangle } from 'lucide-react';
 import { YoutubeReconnectBanner } from './YoutubeReconnectBanner';
@@ -17,10 +17,21 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   ];
 
   const toggleMenu = () => setIsMobileMenuOpen(!isMobileMenuOpen);
+
+  // Fecha o menu mobile com Escape (acessibilidade de teclado).
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsMobileMenuOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isMobileMenuOpen]);
   const isAutoPilotActive = autoPilotStatus !== 'Idle';
 
   return (
     <div className="flex h-screen bg-[#020617] text-slate-200 overflow-hidden font-sans selection:bg-orange-500/30 selection:text-orange-200">
+      <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[120] focus:bg-orange-600 focus:text-white focus:px-4 focus:py-2 focus:rounded-lg focus:font-bold">
+        Pular para o conteúdo
+      </a>
       {/* Optimized Background: Using Radial Gradients instead of heavy Blur filters for Mobile Performance */}
       <div 
         className="fixed inset-0 pointer-events-none z-0" 
@@ -40,8 +51,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </div>
           <span className="font-bold tracking-tight text-white">DarkStream</span>
         </div>
-        <button onClick={toggleMenu} className="p-2 text-slate-300 hover:text-white bg-slate-800/50 rounded-lg active:scale-95 transition-transform">
-          {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+        <button
+          type="button"
+          onClick={toggleMenu}
+          aria-expanded={isMobileMenuOpen}
+          aria-controls="menu-principal"
+          aria-label={isMobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-slate-300 hover:text-white bg-slate-800/50 rounded-lg active:scale-95 transition-transform"
+        >
+          {isMobileMenuOpen ? <X aria-hidden="true" className="w-6 h-6" /> : <Menu aria-hidden="true" className="w-6 h-6" />}
         </button>
       </div>
 
@@ -50,7 +68,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       )}
 
       {/* SIDEBAR */}
-      <aside className={`
+      <aside id="menu-principal" aria-label="Menu principal" className={`
         fixed inset-y-0 left-0 z-40 w-72 bg-slate-900/95 md:bg-slate-900/40 backdrop-blur-xl border-r border-slate-800/60 
         transform transition-transform duration-300 ease-in-out md:translate-x-0 md:static md:flex flex-col flex-shrink-0
         ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
@@ -68,24 +86,25 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         <div className="h-20 md:hidden"></div>
 
         <div className="px-4 mb-6">
-            <div className={`border rounded-lg p-3 flex items-center justify-between transition-colors ${isAutoPilotActive ? 'bg-orange-500/10 border-orange-500/30' : 'bg-slate-800/50 border-slate-700/50'}`}>
+            <div role="status" aria-live="polite" aria-label={`Status do auto-pilot: ${autoPilotStatus}`} title={autoPilotStatus} className={`border rounded-lg p-3 flex items-center justify-between gap-2 transition-colors ${isAutoPilotActive ? 'bg-orange-500/10 border-orange-500/30' : 'bg-slate-800/50 border-slate-700/50'}`}>
                 <div className="flex items-center gap-2 overflow-hidden">
-                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${isAutoPilotActive ? 'bg-orange-500 animate-pulse' : 'bg-green-500'}`}></div>
-                    <span className="text-xs font-mono text-slate-400 truncate">{autoPilotStatus}</span>
+                    <div aria-hidden="true" className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${isAutoPilotActive ? 'bg-orange-500 animate-pulse' : 'bg-green-500'}`}></div>
+                    <span className="text-xs text-slate-300 truncate"><span className="font-semibold text-slate-200">Auto-pilot:</span> <span className="font-mono">{autoPilotStatus}</span></span>
                 </div>
                 {isAutoPilotActive ? <Bot className="w-3 h-3 text-orange-500 animate-bounce" /> : <Zap className="w-3 h-3 text-green-500" />}
             </div>
         </div>
 
-        <nav className="flex-1 px-4 space-y-1.5">
+        <nav aria-label="Navegação principal" className="flex-1 px-4 space-y-1.5">
           {navItems.map((item) => {
             const isActive = location.pathname === item.path || (item.path === '/projects' && location.pathname.includes('/project/'));
             return (
               <Link
                 key={item.path}
                 to={item.path}
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className={`group flex items-center space-x-3 px-4 py-3.5 rounded-xl transition-all duration-200 relative overflow-hidden ${
+                className={`group flex min-h-[48px] items-center space-x-3 px-4 py-3.5 rounded-xl transition-all duration-200 relative overflow-hidden ${
                   isActive 
                     ? 'bg-orange-600/10 text-white shadow-inner shadow-orange-500/10 border border-orange-500/20' 
                     : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 border border-transparent'
@@ -100,10 +119,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </nav>
 
         <div className="p-4 border-t border-slate-800/60">
-          <Link 
-            to="/settings" 
+          <Link
+            to="/settings"
+            aria-current={location.pathname === '/settings' ? 'page' : undefined}
             onClick={() => setIsMobileMenuOpen(false)}
-            className={`flex items-center space-x-3 px-4 py-3 w-full rounded-xl group transition-all ${location.pathname === '/settings' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'}`}
+            className={`flex min-h-[48px] items-center space-x-3 px-4 py-3 w-full rounded-xl group transition-all ${location.pathname === '/settings' ? 'bg-slate-800 text-white border border-orange-500/20' : 'text-slate-400 hover:text-white hover:bg-slate-800/50 border border-transparent'}`}
           >
             <Settings className={`w-5 h-5 transition-transform duration-500 ${location.pathname === '/settings' ? 'rotate-90 text-orange-400' : 'group-hover:rotate-90'}`} />
             <span className="font-medium">Settings</span>
@@ -111,7 +131,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       </aside>
 
-      <main className="flex-1 overflow-y-auto relative scroll-smooth pt-16 md:pt-0">
+      <main id="conteudo" tabIndex={-1} className="flex-1 overflow-y-auto relative scroll-smooth pt-16 md:pt-0 outline-none">
         {!supabase && (
           <div className="bg-amber-500/10 border-b border-amber-500/30 text-amber-300 text-xs md:text-sm px-4 md:px-8 py-2.5 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 flex-shrink-0" />

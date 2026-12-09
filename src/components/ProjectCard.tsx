@@ -36,16 +36,17 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onDelete }) =
 
   return (
     <div className="relative group h-full">
-      <Link to={`/project/${project.id}`} className="block h-full">
+      <Link to={`/project/${project.id}`} aria-label={`Abrir projeto ${project.title}`} className="block h-full rounded-xl">
         <div className="relative h-full bg-[#0F1629] border border-slate-800/60 rounded-xl overflow-hidden hover:border-orange-500/40 hover:shadow-[0_0_40px_-10px_rgba(249,115,22,0.2)] transition-all duration-300 flex flex-col group-hover:-translate-y-1">
           
           {/* Cover Image / Header */}
           <div className="relative h-44 w-full overflow-hidden bg-slate-950">
               {thumbnail ? (
                   <>
-                      <img 
-                          src={thumbnail} 
-                          alt={project.title} 
+                      <img
+                          src={thumbnail}
+                          alt=""
+                          loading="lazy"
                           className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" 
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-[#0F1629] via-transparent to-transparent opacity-90"></div>
@@ -82,18 +83,18 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onDelete }) =
               {project.title}
             </h3>
             
-            <p className="text-xs text-slate-500 line-clamp-2 mb-4 leading-relaxed font-light">
+            <p className="text-[13px] text-slate-400 line-clamp-2 mb-4 leading-relaxed">
               {project.description || "No description provided."}
             </p>
 
             <div className="mt-auto pt-4 flex items-center justify-between border-t border-slate-800/50">
-               <div className="flex items-center gap-3 text-slate-600">
-                  <div className="text-[10px] uppercase font-bold tracking-wider">
+               <div className="flex items-center gap-3 text-slate-400">
+                  <div className="text-[11px] uppercase font-bold tracking-wider">
                       {publishedCount} Published
                   </div>
                </div>
                
-               <div className="flex items-center text-[10px] text-slate-500 font-mono">
+               <div className="flex items-center text-[11px] text-slate-400 font-mono" title="Data de criação">
                   <Clock className="w-3 h-3 mr-1.5 opacity-50" />
                   {new Date(project.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                </div>
@@ -105,17 +106,19 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onDelete }) =
       {/* Copiar o ID do projeto (execução forçada do GitHub Actions) — fora do Link, ao lado do Delete */}
       <CopyIdButton
         id={project.id}
-        className={`absolute top-3 ${onDelete ? 'right-14' : 'right-3'} z-20 p-2 bg-black/40 hover:bg-orange-500/80 text-white/60 hover:text-white rounded-lg backdrop-blur-sm border border-white/10 transition-all opacity-0 group-hover:opacity-100 focus:opacity-100`}
+        className={`absolute top-3 ${onDelete ? 'right-[4.25rem]' : 'right-3'} z-20 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 bg-black/50 hover:bg-orange-500/80 text-white/80 hover:text-white rounded-lg backdrop-blur-sm border border-white/10 transition-all md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100`}
       />
 
       {/* Delete Button - Absolute positioned outside the Link but inside the relative container */}
       {onDelete && (
-        <button 
+        <button
+          type="button"
           onClick={(e) => onDelete(project.id, e)}
-          className="absolute top-3 right-3 z-20 p-2 bg-black/40 hover:bg-red-500/80 text-white/60 hover:text-white rounded-lg backdrop-blur-sm border border-white/10 transition-all opacity-0 group-hover:opacity-100"
+          className="absolute top-3 right-3 z-20 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 bg-black/50 hover:bg-red-500/80 text-white/80 hover:text-white rounded-lg backdrop-blur-sm border border-white/10 transition-all md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
           title="Delete Niche"
+          aria-label={`Excluir projeto ${project.title}`}
         >
-          <Trash2 className="w-4 h-4" />
+          <Trash2 aria-hidden="true" className="w-4 h-4" />
         </button>
       )}
     </div>
