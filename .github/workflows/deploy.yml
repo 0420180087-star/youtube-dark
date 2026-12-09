@@ -114,6 +114,25 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
 
+      # project-data atende projetos/perfis/logs (migration 008 revogou o
+      # acesso anon a essas tabelas). Precisa estar no ar ANTES do frontend
+      # novo (build-and-deploy depende deste job) — sem ela o app não
+      # lista/salva projetos.
+      - name: Deploy Edge Function project-data
+        run: supabase functions deploy project-data --no-verify-jwt --yes
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+
+      # Fumaca: sem credencial tem que recusar com 401 (404 = nao publicada).
+      - name: Smoke test project-data
+        run: |
+          code=$(curl -s -o /tmp/project-data.out -w "%{http_code}" -X POST \
+            "https://${{ secrets.SUPABASE_PROJECT_REF }}.supabase.co/functions/v1/project-data" \
+            -H "Content-Type: application/json" -d '{"action":"health"}')
+          echo "project-data respondeu HTTP $code"
+          head -c 200 /tmp/project-data.out || true
+          test "$code" = "401"
+
       # Fumaca: a funcao tem que estar no ar e recusar chamada sem credencial.
       # 401 = deploy ok; 404 = nao publicada; 5xx = funcao quebrada.
       - name: Smoke test agent-gateway
