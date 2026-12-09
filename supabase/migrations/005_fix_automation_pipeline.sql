@@ -25,6 +25,7 @@ create or replace function acquire_autopilot_lock(
 returns boolean
 language plpgsql
 security definer
+set search_path = public
 as $$
 declare
     v_updated int;
@@ -50,6 +51,7 @@ create or replace function release_autopilot_lock(p_project_id text)
 returns void
 language plpgsql
 security definer
+set search_path = public
 as $$
 begin
     update projects
@@ -65,6 +67,17 @@ $$;
 -- Browser persistence tables need to be writable from the public anon client.
 -- The app does Google OAuth locally and scopes every request with explicit
 -- user_email/project_id filters; Supabase Auth JWT claims are not available here.
+--
+-- SECURITY (revisão 2026-12-08): as tabelas project_auth (refresh tokens do
+-- YouTube) e user_settings (chaves Gemini/Pexels e token do GitHub) NÃO podem
+-- ter policy permissiva: a chave anon é pública (vai no bundle do frontend) e
+-- qualquer pessoa com ela poderia ler/escrever os tokens e as chaves de TODOS
+-- os usuários. O navegador NÃO lê essas tabelas diretamente — todo acesso
+-- passa pela Edge Function user-data (service_role) ou pelo runner
+-- (service_role). Por isso aqui elas ficam SEM policy (RLS nega anon) e com
+-- REVOKE explícito. projects/user_profiles/autopilot_logs continuam
+-- permissivos por limitação arquitetural (sem Supabase Auth não há como
+-- filtrar por usuário no PostgREST) — ver SECURITY-REVIEW.md.
 drop policy if exists "user_profiles: own row" on user_profiles;
 drop policy if exists "user_profiles: own row only" on user_profiles;
 drop policy if exists "user_profiles: app managed rows" on user_profiles;
@@ -83,14 +96,13 @@ create policy "projects: app managed rows"
   using (true)
   with check (true);
 
+-- project_auth: NUNCA acessível com a chave anon. Acesso só via service_role
+-- (Edge Functions exchange-code / refresh-token / user-data e runner).
 drop policy if exists "project_auth: own rows" on project_auth;
 drop policy if exists "project_auth: own rows only" on project_auth;
 drop policy if exists "project_auth: app managed rows" on project_auth;
-create policy "project_auth: app managed rows"
-  on project_auth
-  for all
-  using (true)
-  with check (true);
+revoke all on public.project_auth from anon, authenticated;
+grant all on public.project_auth to service_role;
 
 drop policy if exists "autopilot_logs: own project logs" on autopilot_logs;
 drop policy if exists "autopilot_logs: own projects only" on autopilot_logs;
@@ -101,21 +113,13 @@ create policy "autopilot_logs: app managed rows"
   using (true)
   with check (true);
 
--- user_settings policies.
--- This app uses Google OAuth in the browser, not Supabase Auth JWTs. Because of
--- PgBouncer transaction pooling, a transaction-local GUC set by a previous RPC
--- is not visible to a later PostgREST request. Therefore the old policy made the
--- Settings page silently fail to persist API keys. Keep explicit user_email
--- filters in frontend code and allow anon CRUD so the app can function.
--- Treat the anon key as public and keep the table private at the project level.
+-- user_settings: NUNCA acessível com a chave anon. Acesso só via service_role
+-- (Edge Function user-data e runner do GitHub Actions).
 drop policy if exists "user_settings: own row only" on user_settings;
 drop policy if exists "user_settings: own row" on user_settings;
 drop policy if exists "user_settings: app managed rows" on user_settings;
-create policy "user_settings: app managed rows"
-  on user_settings
-  for all
-  using (true)
-  with check (true);
+revoke all on public.user_settings from anon, authenticated;
+grant all on public.user_settings to service_role;
 
 -- Backfill updated_at behaviour for settings rows.
 create or replace function touch_updated_at()

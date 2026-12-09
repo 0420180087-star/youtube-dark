@@ -33,6 +33,7 @@ create or replace function acquire_autopilot_lock(
 returns boolean
 language plpgsql
 security definer
+set search_path = public
 as $$
 declare
     v_updated int;
@@ -59,6 +60,7 @@ create or replace function release_autopilot_lock(p_project_id text)
 returns void
 language plpgsql
 security definer
+set search_path = public
 as $$
 begin
     update projects

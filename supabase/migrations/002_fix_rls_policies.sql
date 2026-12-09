@@ -32,6 +32,7 @@ create or replace function set_session_email(p_email text)
 returns void
 language plpgsql
 security definer
+set search_path = public
 as $$
 begin
   -- true = LOCAL scope (transaction-level), NOT session-level.
