@@ -522,7 +522,7 @@ export const Settings: React.FC = () => {
                                 </button>
                             </div>
                             <p className="mt-2 text-xs text-slate-500">
-                                As chaves são criptografadas com AES-GCM antes de serem salvas.
+                                As chaves são ofuscadas com AES-GCM antes de serem salvas neste navegador — isso NÃO é segurança real: a chave de criptografia fica no mesmo localStorage, então qualquer script malicioso na página (XSS) ou extensão maliciosa pode lê-las. A proteção de verdade é a cópia na nuvem (via Edge Function, só o servidor lê). Não use este navegador em máquina compartilhada.
                                 <br/>Obtenha em <a href="https://aistudio.google.com/app/apikey" target="_blank" className="text-orange-400 hover:underline">Google AI Studio</a>.
                             </p>
                         </div>
