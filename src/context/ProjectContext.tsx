@@ -2,8 +2,13 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import { Project, Video, ProjectStatus, VideoDuration, VisualScene, VisualEffect, ProjectIdea, LibraryItem, LibraryItemType, VideoFormat, AutoPilotStep } from '../types';
 import { get, set } from 'idb-keyval';
 import { useAuth } from './AuthContext';
-import { supabase } from '../lib/supabaseClient';
 import { deleteProjectAuth } from '../services/userDataService';
+import {
+  isProjectDataConfigured, listCloudProjects, listCloudProjectMetas,
+  getCloudProjectMeta, getCloudProject, getCloudProjectsByIds,
+  upsertCloudProject, deleteCloudProject,
+  acquireCloudAutopilotLock, releaseCloudAutopilotLock,
+} from '../services/projectDataService';
 import { mergeProjectData, restoreCloudBlobs, stableSignature, cloneJson } from '../services/projectSync';
 import { 
     generateVideoIdeas, 
@@ -152,14 +157,14 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const doSyncProjectToCloud = async (projectId: string) => {
-    if (!supabase || !userEmailRef.current) return;
+    if (!isProjectDataConfigured() || !userEmailRef.current) return;
 
     // 1) O runner gravou depois da última vez que olhamos? Só então baixa a linha e mescla.
     try {
-      const { data: lite } = await supabase.from('projects').select('updated_at').eq('id', projectId).maybeSingle();
+      const { data: lite } = await getCloudProjectMeta(projectId);
       const known = cloudMetaRef.current.get(projectId);
       if (lite && !(lite.updated_at && known && lite.updated_at === known)) {
-        const { data: row, error } = await supabase.from('projects').select('data').eq('id', projectId).maybeSingle();
+        const { data: row, error } = await getCloudProject(projectId);
         if (!error && row?.data) absorbCloudData(projectId, row.data);
       }
     } catch (e) {
@@ -173,12 +178,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const baseline = cloudBaselineRef.current.get(projectId);
     if (baseline && stableSignature(toWrite) === stableSignature(baseline)) return;
 
-    const { data: saved, error } = await supabase.from('projects').upsert({
-      id: projectId,
-      user_email: userEmailRef.current,
-      data: toWrite,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'id' }).select('updated_at');
+    const { data: saved, error } = await upsertCloudProject(projectId, toWrite);
     if (error) throw error; // antes o erro era ignorado e o projeto era marcado como "sincronizado"
 
     cloudBaselineRef.current.set(projectId, cloneJson(toWrite));
@@ -200,22 +200,21 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Traz da nuvem o que a automação fez (vídeo novo, fase, ideias) sem recarregar a página.
   // Consulta leve (id + updated_at); só baixa a linha inteira dos projetos que mudaram.
   const pullFromCloud = async () => {
-    if (!supabase || !userEmailRef.current || !cloudLoadedRef.current) return;
+    if (!isProjectDataConfigured() || !userEmailRef.current || !cloudLoadedRef.current) return;
     if (isPullingRef.current || syncChainRef.current.size > 0) return;
     isPullingRef.current = true;
     try {
       const known = projectsRef.current.map(p => p.id);
       if (known.length === 0) return;
 
-      const { data: metas, error } = await supabase.from('projects').select('id, updated_at').eq('user_email', userEmailRef.current);
+      const { data: metas, error } = await listCloudProjectMetas();
       if (error || !metas) return;
       const changed = (metas as CloudJson[])
         .filter(m => known.includes(m.id) && !(m.updated_at && cloudMetaRef.current.get(m.id) === m.updated_at))
         .map(m => m.id);
       if (changed.length === 0) return;
 
-      let res: CloudJson = await supabase.from('projects').select('id, data, updated_at, autopilot_locked_until, autopilot_locked_by').in('id', changed);
-      if (res.error) res = await supabase.from('projects').select('id, data, updated_at').in('id', changed);
+      const res: CloudJson = await getCloudProjectsByIds(changed);
       if (res.error || !res.data) return;
 
       for (const row of res.data as CloudJson[]) {
@@ -257,20 +256,8 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setIsLoading(false);
 
         // STEP 3: Sync with Supabase in background (non-blocking)
-        if (supabase && user?.email) {
-          let { data, error } = await supabase
-            .from("projects")
-            .select("data, updated_at, autopilot_locked_until, autopilot_locked_by")
-            .eq("user_email", user.email);
-
-          if (error && (error.message || '').includes('column')) {
-            const fallback = await supabase
-              .from("projects")
-              .select("data, updated_at")
-              .eq("user_email", user.email);
-            data = fallback.data as any;
-            error = fallback.error;
-          }
+        if (isProjectDataConfigured() && user?.email) {
+          const { data, error } = await listCloudProjects();
 
           if (!error && data && data.length > 0) {
             const remoteProjects: Project[] = data.map((row: any) => ({
@@ -360,7 +347,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     // 2. Debounced Supabase sync — only upserts projects whose lightweight
     //    representation actually changed since the last sync. Prevents
     //    bursts of upserts when many small state changes happen rapidly.
-    if (!supabase || !user?.email) return;
+    if (!isProjectDataConfigured() || !user?.email) return;
 
     if (supabaseSyncTimerRef.current) {
       clearTimeout(supabaseSyncTimerRef.current);
@@ -402,7 +389,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Mantém o app em dia com a automação (GitHub Actions): vídeos novos, fases e
   // ideias aparecem sozinhos — a cada minuto com a aba visível e ao voltar para ela.
   useEffect(() => {
-    if (isLoading || !supabase || !user?.email) return;
+    if (isLoading || !isProjectDataConfigured() || !user?.email) return;
     const tick = () => { if (document.visibilityState === 'visible') void pullFromCloud(); };
     const interval = window.setInterval(tick, 60_000);
     document.addEventListener('visibilitychange', tick);
@@ -487,9 +474,10 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Clear a stuck distributed lock. Exposed to the UI so the user can unblock
   // themselves without waiting for the 90-min TTL.
   const releaseAutoPilotLock = async (projectId: string) => {
-    if (supabase) {
+    if (isProjectDataConfigured()) {
       try {
-        await supabase.rpc('release_autopilot_lock', { p_project_id: projectId });
+        const { error } = await releaseCloudAutopilotLock(projectId);
+        if (error) console.warn('[AutoPilot] Falha ao liberar lock remoto:', error.message);
       } catch (e) {
         console.warn('[AutoPilot] Falha ao liberar lock remoto:', e);
       }
@@ -547,7 +535,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return getNextAutoRunInfoFromRef(p).isEligible;
       });
 
-      if (eligibleProject && !(supabase && userEmailRef.current)) {
+      if (eligibleProject && !(isProjectDataConfigured() && userEmailRef.current)) {
         await runFullPipeline(eligibleProject);
       }
     }, 60000);
@@ -627,14 +615,9 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     // Acquire distributed lock before starting.
     // This prevents the browser and GitHub Actions from running the same
     // project simultaneously. Only one runner wins the DB update.
-    if (supabase) {
+    if (isProjectDataConfigured()) {
       try {
-        const { data: lockAcquired, error } = await supabase
-          .rpc('acquire_autopilot_lock', {
-            p_project_id: runnableProject.id,
-            p_locked_by: 'browser',
-            p_lock_minutes: 90,
-          });
+        const { data: lockAcquired, error } = await acquireCloudAutopilotLock(runnableProject.id, 'browser', 90);
 
         if (error || !lockAcquired) {
           console.info(
@@ -740,9 +723,9 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     } finally {
       scheduleNextRun(runnableProject.id);
       // ALWAYS release, even on crash — without this the bot freezes until reload
-      if (supabase) {
+      if (isProjectDataConfigured()) {
         try {
-          await supabase.rpc('release_autopilot_lock', { p_project_id: runnableProject.id });
+          await releaseCloudAutopilotLock(runnableProject.id);
         } catch (e) {
           console.warn('[AutoPilot] Não foi possível liberar o lock distribuído:', e);
         }
@@ -781,13 +764,8 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     // Without this, quickly closing/refreshing the tab after creation loses
     // the project — locally it survives via IndexedDB, but on another device
     // or after cache clear it never made it to the cloud.
-    if (supabase && userEmailRef.current) {
-      supabase.from('projects').upsert({
-        id: newProject.id,
-        user_email: userEmailRef.current,
-        data: newProject,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'id' }).then(({ error }) => {
+    if (isProjectDataConfigured() && userEmailRef.current) {
+      upsertCloudProject(newProject.id, buildCloudProject(newProject)).then(({ error }) => {
         if (error) console.warn('[Supabase] Falha ao criar projeto remoto:', error);
         else cloudBaselineRef.current.set(newProject.id, cloneJson(buildCloudProject(newProject)));
       });
@@ -813,7 +791,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         v.visualScenes?.some(s => s.imageUrl?.startsWith('data:'))
       ) ?? false;
 
-      if (!hasBlob && supabase && userEmailRef.current && cloudLoadedRef.current) {
+      if (!hasBlob && isProjectDataConfigured() && userEmailRef.current && cloudLoadedRef.current) {
         const project = updated.find(p => p.id === id);
         if (project) {
           // Passa pelo merge com a nuvem (o runner pode ter gravado desde a última leitura).
@@ -904,10 +882,12 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     // Also delete from Supabase so the project doesn't re-sync on next load.
     // Without this, the load effect merges the stale remote row back in and
     // the "deleted" project reappears after a refresh.
-    if (supabase && userEmailRef.current) {
+    if (isProjectDataConfigured() && userEmailRef.current) {
       (async () => {
         try {
-          await supabase.from('projects').delete().eq('id', id).eq('user_email', userEmailRef.current);
+          // project-data apaga o projeto do dono e os logs dele numa chamada.
+          const { error } = await deleteCloudProject(id);
+          if (error) console.warn('[Supabase] Falha ao excluir projeto remoto:', id, error.message);
         } catch (e) {
           console.warn('[Supabase] Falha ao excluir projeto remoto:', id, e);
         }
@@ -917,9 +897,6 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         } catch (e) {
           console.warn('[Supabase] Falha ao excluir project_auth remoto:', id, e);
         }
-        try {
-          await supabase.from('autopilot_logs').delete().eq('project_id', id);
-        } catch {}
       })();
     }
   };

@@ -13,7 +13,7 @@ import {
   LOGIN_TOKEN_STORAGE_KEY,
   NEEDS_RECONNECT_KEY,
 } from '../services/youtubeAuthService';
-import { supabase, setSupabaseUserEmail } from '../lib/supabaseClient';
+import { upsertCloudProfile } from '../services/projectDataService';
 
 declare const google: any;
 
@@ -75,7 +75,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const profile = await loadEncryptedJSON<UserProfile>('ds_user_profile');
         if (profile?.email) {
           setUser(profile);
-          await setSupabaseUserEmail(profile.email);
         }
 
         const channel = await loadEncryptedJSON<YouTubeChannel>('ds_youtube_channel');
@@ -229,7 +228,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(profile);
 
       await saveEncryptedJSON('ds_user_profile', profile);
-      await setSupabaseUserEmail(profile.email);
 
       // Persiste o token do login básico imediatamente — já provado válido
       // (acabou de responder ao userinfo acima) e suficiente para a Edge
@@ -241,14 +239,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Identidade separada: este token é SEMPRE da conta de login.
       try { await saveEncryptedString(LOGIN_TOKEN_STORAGE_KEY, token); } catch { /* ignore */ }
 
-      if (supabase && profile.email) {
+      if (profile.email) {
         try {
-          await supabase.from('user_profiles').upsert({
-            email: profile.email,
-            name: profile.name,
-            picture: profile.picture,
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'email' });
+          // user_profiles só via Edge Function project-data (e-mail do token).
+          const { error } = await upsertCloudProfile(profile.name || '', profile.picture || '');
+          if (error) console.warn('[Supabase] Falha ao salvar perfil:', error.message);
         } catch (e) {
           console.warn('[Supabase] Falha ao salvar perfil:', e);
         }

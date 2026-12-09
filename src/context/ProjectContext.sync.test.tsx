@@ -17,53 +17,51 @@ const h = vi.hoisted(() => {
   };
   const stamp = () => `2026-10-14T00:00:${String(++state.clock).padStart(2, '0')}.000Z`;
 
-  const pick = (row: any, cols: string) => {
-    if (cols === '*') return structuredClone(row);
-    const out: any = {};
-    for (const c of cols.split(',').map((x) => x.trim())) out[c] = structuredClone(row[c]);
-    return out;
+  // Fake da Edge Function project-data (2026-12-09): o ProjectContext não
+  // fala mais direto com o Supabase; o mock reproduz o contrato
+  // { data, error } do projectDataService sobre o mesmo "banco" em memória.
+  const rowOf = (r: any) => ({
+    id: r.id, data: structuredClone(r.data), updated_at: r.updated_at,
+    autopilot_locked_until: r.autopilot_locked_until ?? null,
+    autopilot_locked_by: r.autopilot_locked_by ?? null,
+  });
+  const projectData = {
+    isProjectDataConfigured: () => true,
+    listCloudProjects: async () => {
+      state.fullRowSelects++;
+      const rows = [...state.db.values()].map(rowOf); // congelado antes do gate
+      if (state.loadGate) await state.loadGate;
+      return { data: rows, error: null };
+    },
+    listCloudProjectMetas: async () => ({
+      data: [...state.db.values()].map((r: any) => ({ id: r.id, updated_at: r.updated_at })),
+      error: null,
+    }),
+    getCloudProjectMeta: async (id: string) => {
+      const r = state.db.get(id);
+      return { data: r ? { id: r.id, updated_at: r.updated_at } : null, error: null };
+    },
+    getCloudProject: async (id: string) => {
+      state.fullRowSelects++;
+      const r = state.db.get(id);
+      return { data: r ? rowOf(r) : null, error: null };
+    },
+    getCloudProjectsByIds: async (ids: string[]) => {
+      state.fullRowSelects++;
+      return { data: ids.map((id) => state.db.get(id)).filter(Boolean).map(rowOf), error: null };
+    },
+    upsertCloudProject: async (id: string, data: any) => {
+      state.upserts.push({ id, data: structuredClone(data) });
+      const prev = state.db.get(id) || { autopilot_locked_until: null, autopilot_locked_by: null };
+      const updated_at = stamp();
+      state.db.set(id, { ...prev, id, user_email: 'u@x.com', data: structuredClone(data), updated_at });
+      return { data: [{ id, updated_at }], error: null };
+    },
+    deleteCloudProject: async (id: string) => { state.db.delete(id); return { data: { ok: true }, error: null }; },
+    acquireCloudAutopilotLock: async () => ({ data: true, error: null }),
+    releaseCloudAutopilotLock: async () => ({ data: { ok: true }, error: null }),
   };
-
-  const builder = () => {
-    const st: any = { op: 'select', cols: '*', filters: [] as Array<(r: any) => boolean>, payload: null, returning: false };
-    const run = async (single: boolean) => {
-      if (st.op === 'select') {
-        const isLoad = st.cols.includes('autopilot_locked_until') && st.cols.includes('data') && !st.cols.includes('id');
-        if (st.cols.split(',').map((c: string) => c.trim()).includes('data')) state.fullRowSelects++;
-        const rows = [...state.db.values()].filter((r) => st.filters.every((f: any) => f(r))).map((r) => pick(r, st.cols));
-        if (isLoad && state.loadGate) await state.loadGate; // a resposta chega atrasada, mas já está "congelada"
-        return single ? { data: rows[0] ?? null, error: null } : { data: rows, error: null };
-      }
-      if (st.op === 'upsert') {
-        const row = st.payload;
-        state.upserts.push({ id: row.id, data: structuredClone(row.data) });
-        const prev = state.db.get(row.id) || { autopilot_locked_until: null, autopilot_locked_by: null };
-        state.db.set(row.id, { ...prev, ...structuredClone(row) });
-        return st.returning
-          ? { data: [pick(state.db.get(row.id), st.cols)], error: null }
-          : { data: null, error: null };
-      }
-      if (st.op === 'delete') {
-        [...state.db.values()].filter((r) => st.filters.every((f: any) => f(r))).forEach((r) => state.db.delete(r.id));
-        return { data: null, error: null };
-      }
-      return { data: null, error: null };
-    };
-    const b: any = {
-      select(cols = '*') { st.cols = cols; if (st.op !== 'select') st.returning = true; return b; },
-      eq(col: string, val: any) { st.filters.push((r: any) => r[col] === val); return b; },
-      in(col: string, vals: any[]) { st.filters.push((r: any) => vals.includes(r[col])); return b; },
-      maybeSingle() { return run(true); },
-      upsert(row: any) { st.op = 'upsert'; st.payload = row; return b; },
-      update(obj: any) { st.op = 'update'; st.payload = obj; return b; },
-      delete() { st.op = 'delete'; return b; },
-      then(res: any, rej: any) { return run(false).then(res, rej); },
-    };
-    return b;
-  };
-
-  const supabase = { from: () => builder(), rpc: async () => ({ data: null, error: null }) };
-  return { state, stamp, supabase };
+  return { state, stamp, projectData };
 });
 
 vi.mock('idb-keyval', () => ({
@@ -71,7 +69,7 @@ vi.mock('idb-keyval', () => ({
   set: async (k: string, v: any) => { h.state.idb.set(k, structuredClone(v)); },
   del: async (k: string) => { h.state.idb.delete(k); },
 }));
-vi.mock('../lib/supabaseClient', () => ({ supabase: h.supabase, setSupabaseUserEmail: async () => {} }));
+vi.mock('../services/projectDataService', () => h.projectData);
 vi.mock('./AuthContext', () => ({
   useAuth: () => ({ user: { email: 'u@x.com' }, accessToken: null, refreshYouTubeToken: async () => null }),
 }));
