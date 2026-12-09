@@ -715,6 +715,7 @@ export const ProjectHub: React.FC = () => {
                                             onClick={() => handleDismissIdea(idea)}
                                             className="text-[10px] text-slate-500 hover:text-red-400 px-2 py-1 rounded hover:bg-red-500/10 transition-colors flex items-center gap-1"
                                             title="Dismiss this idea"
+                                            aria-label={`Dismiss idea: ${idea.topic}`}
                                         >
                                             <Ban className="w-3 h-3" /> Dismiss
                                         </button>
@@ -1219,6 +1220,7 @@ export const ProjectHub: React.FC = () => {
                                         onClick={handlePreviewVoice}
                                         disabled={isPreviewingVoice}
                                         title="Preview Voice"
+                                        aria-label="Preview Voice"
                                         className="px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-slate-300 flex items-center justify-center transition-colors"
                                     >
                                         {isPreviewingVoice ? <Loader2 className="w-4 h-4 animate-spin" /> : <Volume2 className="w-4 h-4" />}
@@ -1543,7 +1545,7 @@ export const ProjectHub: React.FC = () => {
                 <div className="relative bg-[#0B1121] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh]">
                     <div className="bg-slate-900/50 p-6 border-b border-slate-800 flex justify-between items-center">
                         <h2 className="text-xl font-bold text-white">Create New Video</h2>
-                        <button onClick={() => setIsVideoModalOpen(false)} className="text-slate-500 hover:text-white transition-colors"><X className="w-6 h-6" /></button>
+                        <button type="button" aria-label="Fechar" onClick={() => setIsVideoModalOpen(false)} className="min-h-[44px] min-w-[44px] flex items-center justify-center -mr-2 text-slate-400 hover:text-white transition-colors rounded-lg"><X aria-hidden="true" className="w-6 h-6" /></button>
                     </div>
                     <form onSubmit={handleCreateVideo} className="p-6 space-y-6 overflow-y-auto">
                         <div className="space-y-2">
@@ -1599,7 +1601,7 @@ export const ProjectHub: React.FC = () => {
                 <div className="relative bg-[#0B1121] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh]">
                     <div className="bg-slate-900/50 p-6 border-b border-slate-800 flex justify-between items-center">
                         <h2 className="text-xl font-bold text-white">Add Knowledge Base Item</h2>
-                        <button onClick={() => setIsLibraryModalOpen(false)} className="text-slate-500 hover:text-white transition-colors"><X className="w-6 h-6" /></button>
+                        <button type="button" aria-label="Fechar" onClick={() => setIsLibraryModalOpen(false)} className="min-h-[44px] min-w-[44px] flex items-center justify-center -mr-2 text-slate-400 hover:text-white transition-colors rounded-lg"><X aria-hidden="true" className="w-6 h-6" /></button>
                     </div>
                     <form onSubmit={handleAddLibraryItem} className="p-6 space-y-6 overflow-y-auto">
                         <div className="space-y-2">

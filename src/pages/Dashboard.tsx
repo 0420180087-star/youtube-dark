@@ -54,7 +54,7 @@ export const Dashboard: React.FC = () => {
               <h1 className="text-3xl md:text-5xl font-extrabold text-white mb-2 md:mb-3 tracking-tight">
                 Creator <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-amber-400">Dashboard</span>
               </h1>
-              <p className="text-sm md:text-lg text-slate-400 max-w-xl">
+              <p className="text-sm md:text-lg text-slate-300 max-w-xl leading-relaxed">
                 Manage your YouTube Empires. Create specialized channels (Projects) and generate unlimited videos for each niche.
               </p>
             </div>
@@ -105,19 +105,22 @@ export const Dashboard: React.FC = () => {
                 <Layers className="w-5 h-5 md:w-6 md:h-6 text-orange-400" />
                 Your Niches
             </h2>
-            <Link to="/projects" className="text-sm text-slate-500 hover:text-orange-400 transition-colors flex items-center gap-1">
+            <Link to="/projects" className="text-sm font-medium text-slate-300 hover:text-orange-400 transition-colors flex items-center gap-1 min-h-[44px] px-2 -mr-2 rounded-lg">
                 View All
             </Link>
         </div>
         
         {projects.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-12 md:py-24 border border-dashed border-slate-800 rounded-3xl bg-slate-900/20 text-center group cursor-pointer hover:bg-slate-900/40 transition-all" onClick={() => setIsModalOpen(true)}>
+          <button type="button" aria-label="Criar seu primeiro projeto" className="w-full flex flex-col items-center justify-center py-12 md:py-24 border border-dashed border-slate-700 rounded-3xl bg-slate-900/20 text-center group cursor-pointer hover:bg-slate-900/40 hover:border-orange-500/40 transition-all" onClick={() => setIsModalOpen(true)}>
             <div className="w-16 h-16 bg-slate-800 rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
                 <Plus className="w-8 h-8 text-slate-500 group-hover:text-orange-400" />
             </div>
-            <h3 className="text-xl font-bold text-slate-300 mb-2">No projects yet</h3>
-            <p className="text-slate-500 max-w-sm px-4">Create a Channel Theme to start generating videos.</p>
-          </div>
+            <h3 className="text-xl font-bold text-slate-200 mb-2">No projects yet</h3>
+            <p className="text-slate-400 max-w-sm px-4">Create a Channel Theme to start generating videos.</p>
+            <span className="mt-5 inline-flex items-center gap-2 bg-orange-600 group-hover:bg-orange-500 text-white font-bold px-5 py-3 rounded-xl transition-colors">
+              <Plus aria-hidden="true" className="w-4 h-4" /> Criar primeiro projeto
+            </span>
+          </button>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {projects.slice(0, 6).map(p => (
@@ -131,7 +134,7 @@ export const Dashboard: React.FC = () => {
       {projectToDelete && createPortal(
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setProjectToDelete(null)}></div>
-          <div className="relative bg-[#0B1121] border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200">
+          <div role="alertdialog" aria-modal="true" aria-label="Confirmar exclusão do projeto" className="relative bg-[#0B1121] border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200">
             <div className="p-6 text-center">
               <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-500/20">
                 <AlertOctagon className="w-8 h-8 text-red-500" />
@@ -165,7 +168,7 @@ export const Dashboard: React.FC = () => {
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-md" onClick={() => setIsModalOpen(false)}></div>
           
-          <div className="relative bg-[#0B1121] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh]">
+          <div role="dialog" aria-modal="true" aria-label="New Channel Niche" className="relative bg-[#0B1121] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh]">
             {/* Modal Header */}
             <div className="bg-slate-900/50 p-6 border-b border-slate-800 flex justify-between items-center">
                 <div className="flex items-center gap-3">
@@ -174,19 +177,20 @@ export const Dashboard: React.FC = () => {
                     </div>
                     <h2 className="text-xl font-bold text-white">New Channel Niche</h2>
                 </div>
-                <button onClick={() => setIsModalOpen(false)} className="text-slate-500 hover:text-white transition-colors">
-                    <X className="w-6 h-6" />
+                <button type="button" aria-label="Fechar" onClick={() => setIsModalOpen(false)} className="min-h-[44px] min-w-[44px] flex items-center justify-center -mr-2 text-slate-400 hover:text-white transition-colors rounded-lg">
+                    <X aria-hidden="true" className="w-6 h-6" />
                 </button>
             </div>
 
             <form onSubmit={handleCreate} className="p-6 space-y-6 overflow-y-auto">
               <div className="space-y-2">
-                <label className="text-sm font-semibold text-slate-300 ml-1">
+                <label htmlFor="dashboard-channel-theme" className="text-sm font-semibold text-slate-300 ml-1">
                   Channel Theme / Niche Name
                 </label>
                 <div className="relative group">
-                    <input 
-                      type="text" 
+                    <input
+                      id="dashboard-channel-theme"
+                      type="text"
                       value={channelTheme}
                       onChange={e => setChannelTheme(e.target.value)}
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all placeholder-slate-600 group-hover:border-slate-700"
@@ -197,10 +201,11 @@ export const Dashboard: React.FC = () => {
               </div>
               
               <div className="space-y-2">
-                <label className="text-sm font-semibold text-slate-300 ml-1">
+                <label htmlFor="dashboard-channel-description" className="text-sm font-semibold text-slate-300 ml-1">
                   Description (Optional)
                 </label>
-                <textarea 
+                <textarea
+                  id="dashboard-channel-description"
                   value={description}
                   onChange={e => setDescription(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all h-24 resize-none placeholder-slate-600"
@@ -251,7 +256,7 @@ const StatCard = ({ icon: Icon, value, label, trend, color }: any) => {
     return (
         <div className="bg-slate-900/50 backdrop-blur border border-slate-800 p-6 rounded-2xl flex items-start justify-between group hover:border-slate-700 transition-colors">
             <div>
-                <p className="text-slate-400 font-medium mb-1">{label}</p>
+                <p className="text-slate-300 font-medium mb-1">{label}</p>
                 <h3 className="text-3xl font-bold text-white mb-2">{value}</h3>
                 <span className={`text-xs px-2 py-0.5 rounded ${colorClasses[color]} bg-opacity-50`}>
                     {trend}

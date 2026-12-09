@@ -633,7 +633,7 @@ export const PublishTab: React.FC<PublishTabProps> = ({
                   <ExternalLink className="w-3 h-3" /> Ver no YouTube
                 </a>
                 <button onClick={() => navigator.clipboard.writeText(video.youtubeUrl!)}
-                  className="p-2 bg-white/10 text-white rounded-lg hover:bg-white/20" title="Copiar Link">
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 bg-white/10 text-white rounded-lg hover:bg-white/20" title="Copiar Link" aria-label="Copiar link do vídeo no YouTube">
                   <Copy className="w-4 h-4" />
                 </button>
               </div>

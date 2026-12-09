@@ -355,7 +355,7 @@ export const Settings: React.FC = () => {
                 </div>
                 <div>
                     <h1 className="text-3xl font-bold text-white">Configurações</h1>
-                    <p className="text-slate-400">Gerencie chaves, integrações e conta.</p>
+                    <p className="text-slate-300">Gerencie chaves, integrações e conta. Depois de alterar, use o botão Salvar no fim da página.</p>
                 </div>
             </div>
 
@@ -365,15 +365,16 @@ export const Settings: React.FC = () => {
                 <section className="bg-slate-900/40 border border-slate-800 rounded-2xl overflow-hidden">
                     <div className="p-6 border-b border-slate-800 bg-slate-900/60">
                         <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                            <Key className="w-5 h-5 text-orange-400" />
+                            <Key aria-hidden="true" className="w-5 h-5 text-orange-400" />
                             Configuração Gemini API (Criptografado)
                         </h2>
+                        <p className="text-sm text-slate-400 mt-1">Chaves usadas para gerar roteiros, vozes e visuais. O selo abaixo mostra se a automação enxerga as chaves na nuvem.</p>
                     </div>
                     
                     <div className="p-6 space-y-6">
                          <div>
                             <div className="flex justify-between items-center mb-2">
-                                <label className="block text-sm font-medium text-slate-300">
+                                <label htmlFor="settings-new-gemini-key" className="block text-sm font-medium text-slate-300">
                                     Chaves de API {user ? `(Para ${user.name})` : '(Convidado)'}
                                 </label>
                                 {apiKeys.length > 0 ? (
@@ -414,7 +415,7 @@ export const Settings: React.FC = () => {
                                 <button
                                     onClick={testWhatAutomationSees}
                                     disabled={isTesting || !user?.email}
-                                    className="text-[11px] px-2.5 py-1 rounded border border-slate-600 bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-50 flex items-center gap-1.5"
+                                    className="text-xs min-h-[40px] px-3 py-2 rounded-lg border border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-50 flex items-center gap-1.5"
                                 >
                                     <RefreshCw className={`w-3.5 h-3.5 ${isTesting ? 'animate-spin' : ''}`} /> Testar o que a automação vê
                                 </button>
@@ -426,7 +427,7 @@ export const Settings: React.FC = () => {
                                     <button
                                         onClick={() => syncToCloud(apiKeys, pexelsKey, true)}
                                         disabled={isSyncing}
-                                        className="text-[11px] px-2.5 py-1 rounded border border-orange-500/40 bg-orange-500/10 text-orange-300 hover:bg-orange-500/20 disabled:opacity-50 flex items-center gap-1.5"
+                                        className="text-xs min-h-[40px] px-3 py-2 rounded-lg border border-orange-500/40 bg-orange-500/10 text-orange-200 hover:bg-orange-500/20 disabled:opacity-50 flex items-center gap-1.5"
                                     >
                                         <LogIn className="w-3.5 h-3.5" /> Entrar novamente e sincronizar
                                     </button>
@@ -490,8 +491,8 @@ export const Settings: React.FC = () => {
                                                     <Activity className="w-2.5 h-2.5" /> Ativa
                                                 </span>
                                             </div>
-                                            <button onClick={() => handleRemoveKey(idx)} className="text-slate-500 hover:text-red-400 p-1">
-                                                <X className="w-4 h-4" />
+                                            <button type="button" onClick={() => handleRemoveKey(idx)} aria-label={`Remover chave ${idx + 1}`} title="Remover esta chave" className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-red-400 p-1 rounded-lg">
+                                                <X aria-hidden="true" className="w-4 h-4" />
                                             </button>
                                         </div>
                                     ))}
@@ -505,7 +506,10 @@ export const Settings: React.FC = () => {
                                         <Shield className="h-4 w-4 text-slate-500" />
                                     </div>
                                     <input
+                                        id="settings-new-gemini-key"
                                         type="password"
+                                        autoComplete="off"
+                                        spellCheck={false}
                                         value={newKeyInput}
                                         onChange={(e) => setNewKeyInput(e.target.value)}
                                         placeholder="Adicionar nova chave do AI Studio"
@@ -513,17 +517,18 @@ export const Settings: React.FC = () => {
                                         onKeyDown={(e) => e.key === 'Enter' && handleAddKey()}
                                     />
                                 </div>
-                                <button 
+                                <button
+                                    type="button"
                                     onClick={handleAddKey}
                                     disabled={!newKeyInput}
-                                    className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700 font-medium disabled:opacity-50 flex items-center gap-2"
+                                    className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700 font-medium disabled:opacity-50 flex items-center gap-2"
                                 >
                                     <Plus className="w-4 h-4" /> Adicionar
                                 </button>
                             </div>
-                            <p className="mt-2 text-xs text-slate-500">
+                            <p className="mt-2 text-xs text-slate-400 leading-relaxed">
                                 As chaves são ofuscadas com AES-GCM antes de serem salvas neste navegador — isso NÃO é segurança real: a chave de criptografia fica no mesmo localStorage, então qualquer script malicioso na página (XSS) ou extensão maliciosa pode lê-las. A proteção de verdade é a cópia na nuvem (via Edge Function, só o servidor lê). Não use este navegador em máquina compartilhada.
-                                <br/>Obtenha em <a href="https://aistudio.google.com/app/apikey" target="_blank" className="text-orange-400 hover:underline">Google AI Studio</a>.
+                                <br/>Obtenha em <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-orange-300 hover:underline">Google AI Studio</a>.
                             </p>
                         </div>
                     </div>
@@ -535,14 +540,15 @@ export const Settings: React.FC = () => {
                 <section className="bg-slate-900/40 border border-slate-800 rounded-2xl overflow-hidden">
                     <div className="p-6 border-b border-slate-800 bg-slate-900/60">
                         <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                            <Activity className="w-5 h-5 text-emerald-400" />
+                            <Activity aria-hidden="true" className="w-5 h-5 text-emerald-400" />
                             Configuração Pexels API (Banco de Vídeos)
                         </h2>
+                        <p className="text-sm text-slate-400 mt-1">Banco de vídeos e imagens de estoque para os visuais.</p>
                     </div>
                     
                     <div className="p-6 space-y-4">
                         <div>
-                            <label className="block text-sm font-medium text-slate-300 mb-2">
+                            <label htmlFor="settings-pexels-key" className="block text-sm font-medium text-slate-300 mb-2">
                                 Chave de API Pexels
                             </label>
                             <div className="relative">
@@ -550,16 +556,19 @@ export const Settings: React.FC = () => {
                                     <Key className="h-4 w-4 text-slate-500" />
                                 </div>
                                 <input
+                                    id="settings-pexels-key"
                                     type="password"
+                                    autoComplete="off"
+                                    spellCheck={false}
                                     value={pexelsKey}
                                     onChange={(e) => setPexelsKey(e.target.value)}
                                     placeholder="Cole sua chave da Pexels aqui"
                                     className="block w-full pl-10 pr-3 py-2.5 border border-slate-700 rounded-lg leading-5 bg-slate-950 text-slate-300 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 sm:text-sm"
                                 />
                             </div>
-                            <p className="mt-2 text-xs text-slate-500">
+                            <p className="mt-2 text-xs text-slate-400 leading-relaxed">
                                 Usada para buscar filmagens de estoque (stock footage) quando o Gemini não gera imagens.
-                                <br/>Obtenha em <a href="https://www.pexels.com/api/new/" target="_blank" className="text-emerald-400 hover:underline">Pexels API</a>.
+                                <br/>Obtenha em <a href="https://www.pexels.com/api/new/" target="_blank" rel="noreferrer" className="text-emerald-300 hover:underline">Pexels API</a>.
                             </p>
                         </div>
                     </div>
@@ -568,20 +577,26 @@ export const Settings: React.FC = () => {
                 {/* ACCOUNT INTEGRATION */}
                 <section className="bg-slate-900/40 border border-slate-800 rounded-2xl overflow-hidden">
                     <div className="p-6 border-b border-slate-800 bg-slate-900/60 flex justify-between items-center">
+                        <div>
                         <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                            <User className="w-5 h-5 text-orange-400" />
+                            <User aria-hidden="true" className="w-5 h-5 text-orange-400" />
                             Integração Conta Google
                         </h2>
+                        <p className="text-sm text-slate-400 mt-1">Login do app e vínculo com o canal do YouTube, nesta ordem.</p>
+                        </div>
                     </div>
                     
                     <div className="p-6 space-y-6">
                          <div className="p-5 bg-yellow-900/10 border border-yellow-700/30 rounded-xl mb-4 space-y-4">
                             <div>
-                                <label className="block text-xs font-bold text-yellow-500 uppercase tracking-wider mb-2">
+                                <label htmlFor="settings-google-client-id" className="block text-xs font-bold text-yellow-400 uppercase tracking-wider mb-2">
                                     1. Google Client ID (Obrigatório)
                                 </label>
                                 <input
+                                    id="settings-google-client-id"
                                     type="text"
+                                    autoComplete="off"
+                                    spellCheck={false}
                                     value={clientIdInput}
                                     onChange={(e) => setClientIdInput(e.target.value)}
                                     placeholder="ex: 12345...apps.googleusercontent.com"
@@ -590,20 +605,21 @@ export const Settings: React.FC = () => {
                             </div>
 
                             <div className="bg-slate-950 p-4 rounded-lg border border-yellow-500/20">
-                                <label className="block text-xs font-bold text-orange-400 uppercase tracking-wider mb-2 flex items-center gap-2">
-                                    <AlertTriangle className="w-4 h-4" /> 2. Origem Javascript (Correção Erro 400)
+                                <label htmlFor="settings-js-origin" className="block text-xs font-bold text-orange-300 uppercase tracking-wider mb-2 flex items-center gap-2">
+                                    <AlertTriangle aria-hidden="true" className="w-4 h-4" /> 2. Origem Javascript (Correção Erro 400)
                                 </label>
                                 <div className="flex gap-2">
                                     <input
+                                        id="settings-js-origin"
                                         type="text"
                                         readOnly
                                         value={currentOrigin}
                                         className="block w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-900 text-green-400 font-bold text-sm font-mono"
                                     />
-                                    <button onClick={copyOrigin} className="px-4 bg-orange-600 hover:bg-orange-500 text-white rounded-lg font-bold flex items-center gap-2"><Copy className="w-4 h-4" /> Copiar</button>
+                                    <button type="button" onClick={copyOrigin} className="min-h-[44px] px-4 bg-orange-600 hover:bg-orange-500 text-white rounded-lg font-bold flex items-center gap-2"><Copy aria-hidden="true" className="w-4 h-4" /> Copiar</button>
                                 </div>
                                 <div className="mt-3 flex items-center gap-2">
-                                    <a href="https://console.cloud.google.com/apis/credentials" target="_blank" className="text-xs text-blue-400 hover:underline flex items-center gap-1">Ir para Google Cloud Console <ExternalLink className="w-3 h-3" /></a>
+                                    <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer" className="text-xs text-blue-300 hover:underline flex items-center gap-1 min-h-[32px]">Ir para Google Cloud Console <ExternalLink className="w-3 h-3" /></a>
                                 </div>
                             </div>
                         </div>
@@ -661,11 +677,15 @@ export const Settings: React.FC = () => {
 
                 <LocalAgentsPanel />
 
-                <div className="flex justify-end pt-4">
-                    <button 
+                <div className="sticky bottom-4 z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 pb-1 bg-slate-950/85 backdrop-blur-md border border-slate-800 rounded-2xl px-4">
+                    <p role="status" aria-live="polite" className="text-sm text-slate-300">
+                        {isSaving ? 'Salvando e sincronizando…' : saveSuccess ? 'Configurações salvas.' : 'Alterou algo acima? Salve para aplicar e sincronizar com a automação.'}
+                    </p>
+                    <button
+                        type="button"
                         onClick={handleSave}
                         disabled={isSaving}
-                        className={`flex items-center gap-2 text-white px-8 py-3 rounded-xl font-bold shadow-lg transition-all disabled:opacity-70 active:scale-95 ${saveSuccess ? 'bg-green-600 hover:bg-green-500' : 'bg-orange-600 hover:bg-orange-500'}`}
+                        className={`min-h-[48px] justify-center flex items-center gap-2 text-white px-8 py-3 rounded-xl font-bold shadow-lg transition-all disabled:opacity-70 active:scale-95 ${saveSuccess ? 'bg-green-600 hover:bg-green-500' : 'bg-orange-600 hover:bg-orange-500'}`}
                     >
                         {isSaving ? <RefreshCw className="w-5 h-5 animate-spin" /> : saveSuccess ? <CheckCircle className="w-5 h-5" /> : <Save className="w-5 h-5" />}
                         {isSaving ? 'Salvando...' : saveSuccess ? 'Salvo!' : 'Salvar e Criptografar'}
