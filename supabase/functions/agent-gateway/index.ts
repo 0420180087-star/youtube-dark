@@ -122,18 +122,23 @@ serve(async (req) => {
         return json({ agent: { id: agentId, name: keyRow.name, kind: agentKind, user_email: userEmail } }, 200, CORS)
       }
 
-      // Config que o agente precisa para trabalhar (chave do Hermes salva no
-      // painel). Devolvida só para a chave do próprio dono.
+      // Config que o agente precisa para trabalhar (chaves e ordem dos agentes
+      // salvas no painel). Devolvida só para a chave do próprio dono.
       if (action === 'agent_config') {
         const { data } = await admin
           .from('user_settings')
-          .select('hermes_api_url, hermes_api_key, github_repo')
+          .select('hermes_api_url, hermes_api_key, opencode_api_key, agent_priority, github_repo')
           .eq('user_email', userEmail)
           .maybeSingle()
         return json({
           hermes_api_url: data?.hermes_api_url || null,
           hermes_api_key: data?.hermes_api_key || null,
+          opencode_api_key: data?.opencode_api_key || null,
+          agent_priority: Array.isArray(data?.agent_priority) && data.agent_priority.length
+            ? data.agent_priority
+            : ['opencode', 'hermes'],
           has_hermes_key: !!data?.hermes_api_key,
+          has_opencode_key: !!data?.opencode_api_key,
           github_repo: data?.github_repo || null,
         }, 200, CORS)
       }

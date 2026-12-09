@@ -9,13 +9,20 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Activity, AlertTriangle, Bot, CheckCircle2, Clock, Github, Key, Loader2,
-  Play, RefreshCw, Shield, Trash2, XCircle, Zap,
+  Activity, AlertTriangle, ArrowDown, ArrowUp, Bot, CheckCircle2, Clock, Github, Key, Loader2,
+  Play, RefreshCw, Shield, Terminal, Trash2, XCircle, Zap,
 } from 'lucide-react';
-import { getUserSettings, saveGithubDispatch, dispatchAutomationNow, saveHermesKey, clearHermesKey } from '../services/userDataService';
+import {
+  getUserSettings, saveGithubDispatch, dispatchAutomationNow, saveHermesKey, clearHermesKey,
+  saveOpencodeKey, clearOpencodeKey, saveAgentPriority, type AgentKind,
+} from '../services/userDataService';
 import { isProjectDataConfigured, getCloudHeartbeat, getCloudAutomationStatus } from '../services/projectDataService';
 
 const DEFAULT_REPO = '0420180087-star/youtube-dark';
+const AGENT_META: Record<AgentKind, { label: string; hint: string }> = {
+  opencode: { label: 'OpenCode', hint: 'CLI local do OpenCode (run --auto)' },
+  hermes: { label: 'Hermes', hint: 'CLI/API local do Hermes (-z ... --yolo)' },
+};
 const TEST_MODELS = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'];
 
 interface KeyTest {
@@ -77,6 +84,16 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
   const [hermesSaving, setHermesSaving] = useState(false);
   const [hermesMsg, setHermesMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const [ocKeyInput, setOcKeyInput] = useState('');
+  const [ocHasKey, setOcHasKey] = useState(false);
+  const [ocMasked, setOcMasked] = useState<string | null>(null);
+  const [ocSaving, setOcSaving] = useState(false);
+  const [ocMsg, setOcMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [priority, setPriority] = useState<AgentKind[]>(['opencode', 'hermes']);
+  const [prioritySaving, setPrioritySaving] = useState(false);
+  const [priorityMsg, setPriorityMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   const refreshStatus = useCallback(async () => {
     if (!isProjectDataConfigured()) return;
     setLoadingStatus(true);
@@ -108,6 +125,11 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
       setHermesHasKey(!!s.has_hermes_key);
       setHermesMasked(s.hermes_key_masked || null);
       if (s.hermes_api_url) setHermesUrl(s.hermes_api_url);
+      setOcHasKey(!!s.has_opencode_key);
+      setOcMasked(s.opencode_key_masked || null);
+      if (Array.isArray(s.agent_priority) && s.agent_priority.length) {
+        setPriority(s.agent_priority.filter((k): k is AgentKind => k === 'opencode' || k === 'hermes'));
+      }
     } catch {
       /* sem sessão — o painel mostra o aviso ao salvar */
     }
@@ -259,6 +281,71 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
     } finally {
       setHermesSaving(false);
     }
+  };
+
+  // ── OpenCode (CLI local) ──────────────────────────────────────────────────
+  const handleSaveOpencode = async () => {
+    const key = ocKeyInput.trim();
+    if (!key) {
+      setOcMsg({ ok: false, text: 'Cole a chave do OpenCode antes de salvar.' });
+      return;
+    }
+    setOcSaving(true);
+    setOcMsg(null);
+    try {
+      const r = await saveOpencodeKey(key);
+      setOcHasKey(true);
+      setOcMasked(r.masked || null);
+      setOcKeyInput('');
+      setOcMsg({ ok: true, text: `Chave do OpenCode salva ${r.masked || ''}. O worker passa essa chave para o CLI.` });
+    } catch (e: any) {
+      setOcMsg({ ok: false, text: String(e?.message || e) });
+    } finally {
+      setOcSaving(false);
+    }
+  };
+
+  const handleClearOpencode = async () => {
+    setOcSaving(true);
+    setOcMsg(null);
+    try {
+      await clearOpencodeKey();
+      setOcHasKey(false);
+      setOcMasked(null);
+      setOcMsg({ ok: true, text: 'Chave do OpenCode removida.' });
+    } catch (e: any) {
+      setOcMsg({ ok: false, text: String(e?.message || e) });
+    } finally {
+      setOcSaving(false);
+    }
+  };
+
+  // ── Ordem de prioridade / fallback ────────────────────────────────────────
+  const persistPriority = async (next: AgentKind[]) => {
+    setPriority(next);
+    setPrioritySaving(true);
+    setPriorityMsg(null);
+    try {
+      const r = await saveAgentPriority(next);
+      setPriority(r.agent_priority);
+      setPriorityMsg({
+        ok: true,
+        text: 'Ordem salva: ' + next.map((k) => AGENT_META[k].label).join(' → ') +
+          '. O worker reinicia a ordem no próximo job (reinicie o worker para aplicar agora).',
+      });
+    } catch (e: any) {
+      setPriorityMsg({ ok: false, text: String(e?.message || e) });
+    } finally {
+      setPrioritySaving(false);
+    }
+  };
+
+  const movePriority = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= priority.length) return;
+    const next = [...priority];
+    [next[index], next[target]] = [next[target], next[index]];
+    persistPriority(next);
   };
 
   // ── Render helpers ────────────────────────────────────────────────────────
@@ -547,6 +634,116 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
             <span className="font-mono"> {hermesUrl}/health</span> para confirmar). O servidor do Hermes recusa chamadas
             vindas do navegador (CORS/Origin), então o teste real é feito pelo agente local, não pelo painel.
           </p>
+        </div>
+
+        {/* 5. OpenCode (CLI local) */}
+        <div className="pt-5 border-t border-slate-800">
+          <h3 className="text-sm font-bold text-slate-300 flex items-center gap-2 mb-1">
+            <Terminal className="w-4 h-4 text-slate-300" /> OpenCode (CLI local)
+          </h3>
+          <p className="text-[11px] text-slate-500 mb-3">
+            Chave usada pelo CLI do OpenCode (formato <span className="font-mono">oc_sk_...</span>). Fica salva mascarada
+            e é injetada pelo worker como <span className="font-mono">OPENCODE_API_KEY</span> / <span className="font-mono">OPENCODE_ZEN_API_KEY</span>.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+            <input
+              type="password"
+              value={ocKeyInput}
+              onChange={(e) => setOcKeyInput(e.target.value)}
+              placeholder={ocHasKey ? `Chave salva ${ocMasked || ''} — cole outra para trocar` : 'oc_sk_...'}
+              className="px-3 py-2 border border-slate-700 rounded-lg bg-slate-950 text-slate-300 text-sm font-mono focus:outline-none focus:border-orange-500"
+            />
+            <button
+              onClick={handleSaveOpencode}
+              disabled={ocSaving || !ocKeyInput.trim()}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700 font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {ocSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />} Salvar chave
+            </button>
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {chip(ocHasKey ? 'ok' : 'warn', ocHasKey ? `chave salva ${ocMasked || ''}` : 'sem chave do OpenCode')}
+            {ocHasKey && (
+              <button
+                onClick={handleClearOpencode}
+                disabled={ocSaving}
+                className="text-[11px] px-2.5 py-1 rounded border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Remover
+              </button>
+            )}
+          </div>
+
+          {ocMsg && (
+            <p className={`mt-3 text-xs rounded-lg p-3 border ${ocMsg.ok
+              ? 'text-emerald-300 bg-emerald-500/5 border-emerald-500/20'
+              : 'text-red-300 bg-red-500/5 border-red-500/20'}`}>
+              {ocMsg.text}
+            </p>
+          )}
+        </div>
+
+        {/* 6. Ordem de prioridade dos agentes */}
+        <div className="pt-5 border-t border-slate-800">
+          <h3 className="text-sm font-bold text-slate-300 flex items-center gap-2 mb-1">
+            <Zap className="w-4 h-4 text-slate-300" /> Prioridade dos agentes
+          </h3>
+          <p className="text-[11px] text-slate-500 mb-3">
+            O worker tenta o primeiro da lista; se ele falhar ou não gerar o arquivo, cai para o próximo —
+            e assim por diante. Só entram na fila os agentes instalados no PC.
+          </p>
+
+          <ol className="space-y-2">
+            {priority.map((kind, index) => (
+              <li
+                key={kind}
+                className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+              >
+                <span className="w-6 h-6 shrink-0 rounded-full bg-slate-800 text-slate-300 text-[11px] font-bold flex items-center justify-center">
+                  {index + 1}
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm text-slate-200 font-medium">{AGENT_META[kind].label}</span>
+                  <span className="block text-[10px] text-slate-500">{AGENT_META[kind].hint}</span>
+                </span>
+                <button
+                  onClick={() => movePriority(index, -1)}
+                  disabled={index === 0 || prioritySaving}
+                  title="Subir"
+                  className="p-1.5 rounded border border-slate-700 text-slate-300 hover:bg-slate-800 disabled:opacity-30"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => movePriority(index, 1)}
+                  disabled={index === priority.length - 1 || prioritySaving}
+                  title="Descer"
+                  className="p-1.5 rounded border border-slate-700 text-slate-300 hover:bg-slate-800 disabled:opacity-30"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+              </li>
+            ))}
+          </ol>
+
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {chip('ok', 'inicia por ' + AGENT_META[priority[0] || 'opencode'].label)}
+            {prioritySaving && (
+              <span className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                <Loader2 className="w-3 h-3 animate-spin" /> salvando ordem
+              </span>
+            )}
+          </div>
+
+          {priorityMsg && (
+            <p className={`mt-3 text-xs rounded-lg p-3 border ${priorityMsg.ok
+              ? 'text-emerald-300 bg-emerald-500/5 border-emerald-500/20'
+              : 'text-red-300 bg-red-500/5 border-red-500/20'}`}>
+              {priorityMsg.text}
+            </p>
+          )}
         </div>
       </div>
     </section>

@@ -24,8 +24,10 @@
  *   DSK_LEASE_SECONDS duracao da reserva do job (padrao: 1800)
  *   DSK_ONCE=1       processa no maximo um job e sai
  *
- * Sem DSK_RENDER_CMD o worker entra em modo assistido: prepara a pasta,
- * imprime o que fazer e espera o arquivo .agent-jobs/<job>/output/<saida>.
+ * Sem DSK_RENDER_CMD o worker usa os agentes locais na ordem salva no
+ * painel (agent_priority: opencode/hermes), caindo para o proximo quando um
+ * falha. Sem nenhum agente instalado entra em modo assistido: prepara a
+ * pasta e espera o arquivo .agent-jobs/<job>/output/<saida>.
  *
  * A saida depende da etapa escolhida no painel:
  *   full/render -> video.mp4 | voice -> voice.mp3 | images -> images.zip
@@ -61,17 +63,14 @@ function findInPath(names) {
 }
 
 /**
- * Descobre o agente local instalado no PC. Ordem: DSK_RENDER_CMD ->
- * opencode (PATH, app desktop ou ~/.opencode) -> hermes.
- * Sem nenhum deles o worker cai no modo assistido (espera o arquivo).
+ * Descobre os binarios dos agentes locais instalados no PC. A ORDEM de uso
+ * vem do painel (user_settings.agent_priority); aqui so verificamos o que
+ * existe de fato na maquina.
  */
-function detectLocalAgent() {
-  if (RENDER_CMD) return { kind: 'custom', command: RENDER_CMD };
-
+function findOpencode() {
   const localApp = process.env.LOCALAPPDATA || '';
   const home = process.env.USERPROFILE || '';
-
-  const opencode =
+  return (
     process.env.DSK_OPENCODE_CMD ||
     findInPath(['opencode.exe', 'opencode.cmd', 'opencode.bat', 'opencode']) ||
     [
@@ -79,34 +78,64 @@ function detectLocalAgent() {
       path.join(localApp, 'Programs', 'opencode', 'opencode.exe'),
       path.join(home, '.opencode', 'bin', 'opencode.exe'),
       path.join(home, '.local', 'bin', 'opencode.exe'),
-    ].find((candidate) => candidate && fs.existsSync(candidate));
+    ].find((candidate) => candidate && fs.existsSync(candidate)) ||
+    ''
+  );
+}
 
-  if (opencode) {
-    return { kind: 'opencode', command: '"' + opencode + '" run --auto "' + AGENT_PROMPT + '"' };
-  }
-
-  const hermes =
+function findHermes() {
+  const localApp = process.env.LOCALAPPDATA || '';
+  const home = process.env.USERPROFILE || '';
+  return (
     process.env.DSK_HERMES_CMD ||
     findInPath(['hermes.exe', 'hermes.cmd', 'hermes.bat', 'hermes']) ||
     [
       path.join(localApp, 'hermes', 'bin', 'hermes.exe'),
       path.join(home, '.hermes', 'bin', 'hermes.exe'),
-    ].find((candidate) => candidate && fs.existsSync(candidate));
-
-  if (hermes) {
-    return { kind: 'hermes', command: '"' + hermes + '" -z "' + AGENT_PROMPT + '" --yolo' };
-  }
-
-  return { kind: null, command: '' };
+    ].find((candidate) => candidate && fs.existsSync(candidate)) ||
+    ''
+  );
 }
 
-const LOCAL_AGENT = detectLocalAgent();
+const AGENT_BINS = { opencode: findOpencode(), hermes: findHermes() };
+const AGENT_LABEL = { opencode: 'OpenCode', hermes: 'Hermes' };
+const AGENT_COMMANDS = {
+  opencode: (bin) => '"' + bin + '" run --auto "' + AGENT_PROMPT + '"',
+  hermes: (bin) => '"' + bin + '" -z "' + AGENT_PROMPT + '" --yolo',
+};
 
-// Hermes: preenchido em main() a partir do painel (agent_config) ou do ambiente.
+// Ordem de prioridade escolhida no painel (default: OpenCode -> Hermes).
+let PRIORITY = ['opencode', 'hermes'];
+
+// Chaves salvas no painel (agent_config) ou vindas do ambiente.
+const KEYS = {
+  opencode: (process.env.OPENCODE_API_KEY || '').trim(),
+  hermes: (process.env.HERMES_API_KEY || '').trim(),
+};
+
 const HERMES = {
   url: (process.env.HERMES_API_URL || '').replace(/\/+$/, ''),
-  key: (process.env.HERMES_API_KEY || '').trim(),
+  key: KEYS.hermes,
 };
+
+/**
+ * Fila de agentes: prioridade do painel filtrada pelos que existem na maquina.
+ * O job tenta o primeiro; se falhar (ou nao gerar o arquivo), cai no proximo.
+ */
+function buildAgentChain() {
+  if (RENDER_CMD) return [{ kind: 'custom', label: 'comando personalizado', command: RENDER_CMD }];
+  const order = PRIORITY && PRIORITY.length ? PRIORITY : ['opencode', 'hermes'];
+  const chain = [];
+  for (const kind of order) {
+    const bin = AGENT_BINS[kind];
+    if (bin && AGENT_COMMANDS[kind]) {
+      chain.push({ kind, label: AGENT_LABEL[kind], command: AGENT_COMMANDS[kind](bin) });
+    }
+  }
+  return chain;
+}
+
+const chainLabels = (chain) => (chain.length ? chain.map((a) => a.label).join(' -> ') : 'nenhum (modo assistido)');
 
 // Ferramentas locais que o agente pode usar (Hermes Studio / Blender).
 const USER_HOME = process.env.USERPROFILE || '';
@@ -318,7 +347,7 @@ function buildTaskMarkdown(job, outFile, spec) {
   return lines.join('\n');
 }
 
-function runCommand(command, jobDir, outFile) {
+function runCommand(command, jobDir, outFile, kind) {
   return new Promise((resolve, reject) => {
     const cmd = command
       .replace(/\{job\}/g, '"' + jobDir + '"')
@@ -331,8 +360,11 @@ function runCommand(command, jobDir, outFile) {
         ...process.env,
         DSK_JOB_DIR: jobDir,
         DSK_OUT: outFile,
+        DSK_AGENT_KIND: kind || '',
         HERMES_API_URL: HERMES.url || process.env.HERMES_API_URL || '',
-        HERMES_API_KEY: HERMES.key || process.env.HERMES_API_KEY || '',
+        HERMES_API_KEY: KEYS.hermes || process.env.HERMES_API_KEY || '',
+        OPENCODE_API_KEY: KEYS.opencode || process.env.OPENCODE_API_KEY || '',
+        OPENCODE_ZEN_API_KEY: KEYS.opencode || process.env.OPENCODE_ZEN_API_KEY || '',
         PATH: FFMPEG_DIR ? FFMPEG_DIR + path.delimiter + (process.env.PATH || '') : process.env.PATH,
       },
       stdio: 'inherit',
@@ -430,8 +462,35 @@ async function processJob(job) {
       .then((r) => { if (r && r.canceled) canceled = true; });
     if (canceled) throw Object.assign(new Error('Job cancelado pelo dono'), { canceled: true });
 
-    if (LOCAL_AGENT.command) {
-      await runCommand(LOCAL_AGENT.command, jobDir, outFile);
+    const chain = buildAgentChain();
+    if (chain.length) {
+      const failures = [];
+      let ok = false;
+      for (let i = 0; i < chain.length; i += 1) {
+        const agent = chain[i];
+        if (canceled) throw Object.assign(new Error('Job cancelado pelo dono'), { canceled: true });
+        log('Agente ' + (i + 1) + '/' + chain.length + ': ' + agent.label);
+        // Restos de uma tentativa anterior fariam o proximo parecer bem-sucedido.
+        try { if (fs.existsSync(outFile)) fs.unlinkSync(outFile); } catch { /* ignora */ }
+        await api('agent_progress', {
+          job_id: job.id,
+          progress: 10 + i * 5,
+          message: 'Tentando ' + agent.label + ' (' + (i + 1) + '/' + chain.length + ')',
+        }).then((r) => { if (r && r.canceled) canceled = true; }).catch(() => {});
+        try {
+          await runCommand(agent.command, jobDir, outFile, agent.kind);
+          const size = fs.existsSync(outFile) ? fs.statSync(outFile).size : 0;
+          if (size > 0) { ok = true; break; }
+          failures.push(agent.label + ': terminou sem gerar ' + spec.file);
+          log('Aviso: ' + agent.label + ' terminou mas nao gerou ' + spec.file + '. Caindo para o proximo.');
+        } catch (err) {
+          failures.push(agent.label + ': ' + (err && err.message ? err.message : String(err)));
+          log('Falha em ' + agent.label + ':', err && err.message ? err.message : String(err));
+        }
+      }
+      if (!ok) {
+        throw new Error('Nenhum agente gerou ' + spec.file + ' — ' + failures.join(' | '));
+      }
     } else {
       log('Modo assistido: rode seu agente apontando para', jobDir);
       log('A saida (' + spec.label + ') deve ser salva em', outFile);
@@ -494,15 +553,19 @@ async function main() {
   const me = await api('agent_whoami');
   const agent = me.agent || {};
   log('Conectado como', agent.name || '(sem nome)', '(' + agent.kind + ')', '-', agent.user_email);
-  log('Agente local:', LOCAL_AGENT.kind ? LOCAL_AGENT.kind + ' -> ' + LOCAL_AGENT.command : 'nenhum encontrado (modo assistido)');
+  log('Agentes instalados:', 'OpenCode=' + (AGENT_BINS.opencode ? 'sim' : 'nao') + ' Hermes=' + (AGENT_BINS.hermes ? 'sim' : 'nao'));
 
-  // Chave do Hermes salva no painel (user_settings, via agent_config).
+  // Chaves e ordem de prioridade salvas no painel (user_settings via agent_config).
   try {
     const cfg = await api('agent_config');
     if (cfg && cfg.hermes_api_url) HERMES.url = String(cfg.hermes_api_url).replace(/\/+$/, '');
-    if (cfg && cfg.hermes_api_key) HERMES.key = String(cfg.hermes_api_key);
-    if (HERMES.key) {
-      log('Hermes configurado:', HERMES.url || '(sem url)');
+    if (cfg && cfg.hermes_api_key) { KEYS.hermes = String(cfg.hermes_api_key); HERMES.key = KEYS.hermes; }
+    if (cfg && cfg.opencode_api_key) KEYS.opencode = String(cfg.opencode_api_key);
+    if (cfg && Array.isArray(cfg.agent_priority) && cfg.agent_priority.length) {
+      PRIORITY = cfg.agent_priority.filter((k) => k === 'opencode' || k === 'hermes');
+    }
+    log('Chaves salvas no painel: Hermes=' + (KEYS.hermes ? 'sim' : 'nao') + ' OpenCode=' + (KEYS.opencode ? 'sim' : 'nao'));
+    if (HERMES.key && HERMES.url) {
       try {
         const health = await fetch(HERMES.url + '/health', {
           headers: { Authorization: 'Bearer ' + HERMES.key },
@@ -512,12 +575,11 @@ async function main() {
       } catch (err) {
         log('Hermes indisponivel:', err.message);
       }
-    } else {
-      log('Hermes sem chave salva no painel.');
     }
   } catch (err) {
     log('agent_config indisponivel:', err.message);
   }
+  log('Ordem de prioridade:', chainLabels(buildAgentChain()));
 
   process.on('SIGINT', () => {
     log('Encerrando worker.');
