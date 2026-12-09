@@ -13,6 +13,9 @@
  *   save_settings         -> upsert das chaves do próprio usuário
  *   get_project_auth      -> status de token por projeto (NUNCA os tokens)
  *   delete_project_auth   -> remove a conexão de um projeto
+ *   save_hermes_key / clear_hermes_key       -> chave do API server do Hermes
+ *   save_opencode_key / clear_opencode_key   -> chave do OpenCode CLI
+ *   save_agent_priority                      -> ordem de fallback dos agentes
  */
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 
@@ -76,7 +79,7 @@ serve(async (req) => {
     const email = await verifyGoogleToken(token)
     if (!email) return json({ error: 'Token do Google inválido ou expirado' }, 401, CORS)
 
-    const { action, project_id, gemini_api_keys, pexels_api_key, expected_email, github_token, github_repo, hermes_api_url, hermes_api_key } = await req.json()
+    const { action, project_id, gemini_api_keys, pexels_api_key, expected_email, github_token, github_repo, hermes_api_url, hermes_api_key, opencode_api_key, agent_priority } = await req.json()
 
     // Trava de segurança: o app informa o e-mail do login. Se o token for de
     // outra conta Google (ex.: a do canal do YouTube), recusa — antes isso
@@ -99,13 +102,14 @@ serve(async (req) => {
     if (action === 'get_settings') {
       const { data, error } = await admin
         .from('user_settings')
-        .select('gemini_api_keys, pexels_api_key, github_token, github_repo, hermes_api_url, hermes_api_key, updated_at')
+        .select('gemini_api_keys, pexels_api_key, github_token, github_repo, hermes_api_url, hermes_api_key, opencode_api_key, agent_priority, updated_at')
         .eq('user_email', email)
         .maybeSingle()
       if (error) return json({ error: error.message }, 500, CORS)
       const keys = data?.gemini_api_keys ?? []
       const ghToken = String(data?.github_token || '')
       const hermesKey = String(data?.hermes_api_key || '')
+      const opencodeKey = String(data?.opencode_api_key || '')
       return json({
         email,
         count: keys.length,
@@ -118,6 +122,11 @@ serve(async (req) => {
         has_hermes_key: hermesKey.length > 10,
         hermes_key_masked: hermesKey ? `••••${hermesKey.slice(-4)}` : null,
         hermes_api_url: data?.hermes_api_url ?? null,
+        has_opencode_key: opencodeKey.length > 10,
+        opencode_key_masked: opencodeKey ? `••••${opencodeKey.slice(-4)}` : null,
+        agent_priority: Array.isArray(data?.agent_priority) && data.agent_priority.length
+          ? data.agent_priority
+          : ['opencode', 'hermes'],
       }, 200, CORS)
     }
 
@@ -246,6 +255,48 @@ serve(async (req) => {
         .eq('user_email', email)
       if (error) return json({ error: error.message }, 500, CORS)
       return json({ ok: true }, 200, CORS)
+    }
+
+    // ── OpenCode (CLI local) ─────────────────────────────────────────────────
+    if (action === 'save_opencode_key') {
+      const key = String(opencode_api_key || '').trim()
+      if (key.length < 10 || key.length > 500) {
+        return json({ error: 'Chave do OpenCode vazia ou inválida.' }, 400, CORS)
+      }
+      const { error } = await admin.from('user_settings').upsert({
+        user_email: email,
+        opencode_api_key: key,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_email' })
+      if (error) return json({ error: error.message }, 500, CORS)
+      return json({ ok: true, has_key: true, masked: `••••${key.slice(-4)}` }, 200, CORS)
+    }
+
+    if (action === 'clear_opencode_key') {
+      const { error } = await admin
+        .from('user_settings')
+        .update({ opencode_api_key: null })
+        .eq('user_email', email)
+      if (error) return json({ error: error.message }, 500, CORS)
+      return json({ ok: true }, 200, CORS)
+    }
+
+    // Ordem de uso dos agentes locais: o primeiro que existir na maquina
+    // atende o job; se falhar, o worker cai para o proximo da lista.
+    if (action === 'save_agent_priority') {
+      const raw = Array.isArray(agent_priority) ? agent_priority : []
+      const clean = raw.map((k: unknown) => String(k || '').trim()).filter((k: string) => k === 'opencode' || k === 'hermes')
+      const unique = clean.filter((k: string, i: number) => clean.indexOf(k) === i)
+      if (!unique.length) {
+        return json({ error: 'Escolha pelo menos um agente (opencode ou hermes).' }, 400, CORS)
+      }
+      const { error } = await admin.from('user_settings').upsert({
+        user_email: email,
+        agent_priority: unique,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_email' })
+      if (error) return json({ error: error.message }, 500, CORS)
+      return json({ ok: true, agent_priority: unique }, 200, CORS)
     }
 
     // Dispara o workflow agora, sem esperar o cron. Usado pelo botão

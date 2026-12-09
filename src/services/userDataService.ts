@@ -171,7 +171,14 @@ export interface CloudSettings {
   has_hermes_key?: boolean;
   hermes_key_masked?: string | null;
   hermes_api_url?: string | null;
+  /** OpenCode: chave do CLI salva (nunca devolvida inteira). */
+  has_opencode_key?: boolean;
+  opencode_key_masked?: string | null;
+  /** Ordem de fallback dos agentes locais (ex.: ['opencode','hermes']). */
+  agent_priority?: AgentKind[];
 }
+
+export type AgentKind = 'opencode' | 'hermes';
 
 export const getUserSettings = () => callUserData<CloudSettings>('get_settings');
 
@@ -200,6 +207,21 @@ export const saveHermesKey = (hermesApiUrl: string, hermesApiKey: string) =>
 
 export const clearHermesKey = () =>
   callUserData<{ ok: true }>('clear_hermes_key');
+
+/** Salva a chave do CLI do OpenCode (usada pelo agente local). */
+export const saveOpencodeKey = (opencodeApiKey: string) =>
+  callUserData<{ ok: true; has_key: boolean; masked: string }>('save_opencode_key', {
+    opencode_api_key: opencodeApiKey,
+  });
+
+export const clearOpencodeKey = () =>
+  callUserData<{ ok: true }>('clear_opencode_key');
+
+/** Ordem de uso dos agentes locais: o primeiro atende, os outros são fallback. */
+export const saveAgentPriority = (agentPriority: AgentKind[]) =>
+  callUserData<{ ok: true; agent_priority: AgentKind[] }>('save_agent_priority', {
+    agent_priority: agentPriority,
+  });
 
 /** Dispara o workflow agora (botão do painel), sem esperar o cron. */
 export const dispatchAutomationNow = () =>
