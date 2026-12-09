@@ -93,18 +93,21 @@ O job carrega a aba do projeto, e o `agent-task.md` imprime tudo:
 
 ### Gerar o arquivo
 
-**Modo automatico** - informe o comando que o seu agente usa. `{job}` e a pasta
-do job e `{out}` o arquivo final:
+**Modo automatico** - o worker usa os agentes que estiverem instalados no PC
+(OpenCode e/ou Hermes) **na ordem salva no painel**:
 
-```powershell
-# OpenCode (exemplo: ajuste as flags ao seu CLI)
-$env:DSK_RENDER_CMD = "opencode run --cwd `"{job}`" `"Gere a saida descrita em agent-task.md e salve em {out}`""
+**Configuracoes > Agente local > Prioridade dos agentes**
 
-# Hermes (troque pelo comando real)
-$env:DSK_RENDER_CMD = "hermes render --task `"{job}/agent-task.md`" --output `"{out}`""
-```
+1. O worker tenta o 1o da lista; se o processo falhar ou nao gerar o arquivo,
+   cai para o proximo automaticamente (log: `Agente 1/2: OpenCode`).
+2. A ordem e as chaves sao relidas a cada job — mudar no painel vale sem
+   reiniciar o worker.
+3. Chaves: **Hermes (API local)** guarda URL + chave do API server; **OpenCode
+   (CLI local)** guarda a chave `oc_sk_...`. O worker injeta `HERMES_API_URL`/
+   `HERMES_API_KEY` e `OPENCODE_API_KEY`/`OPENCODE_ZEN_API_KEY` no agente.
+4. `DSK_RENDER_CMD` continua mandando: se definido, ele substitui a fila.
 
-**Modo assistido** (sem DSK_RENDER_CMD) - o worker prepara a pasta e espera
+**Modo assistido** (nenhum agente instalado) - o worker prepara a pasta e espera
 o arquivo da etapa em `.agent-jobs/<job_id>/output/`. Voce roda o agente
 apontando para essa pasta e o worker envia sozinho quando o arquivo existir.
 

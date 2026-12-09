@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * agent-worker.js — roda no PC do usuario (OpenCode, Hermes ou qualquer agente).
+ * agent-worker.js â€” roda no PC do usuario (OpenCode, Hermes ou qualquer agente).
  *
  * Fluxo:
  *   1. puxa um job da fila (agent-gateway) com a chave dsk_...;
@@ -326,10 +326,10 @@ function buildTaskMarkdown(job, outFile, spec) {
   }
   lines.push('## Roteiro', '');
   if (segments.length === 0) {
-    lines.push('(sem segmentos no payload — use script.json)');
+    lines.push('(sem segmentos no payload â€” use script.json)');
   } else {
     segments.forEach((seg, index) => {
-      lines.push('### Cena ' + (index + 1) + (seg.sectionTitle ? ' — ' + seg.sectionTitle : ''));
+      lines.push('### Cena ' + (index + 1) + (seg.sectionTitle ? ' â€” ' + seg.sectionTitle : ''));
       if (seg.narratorText) lines.push('Narracao: ' + oneLine(seg.narratorText));
       if (Array.isArray(seg.visualDescriptions) && seg.visualDescriptions.length) {
         lines.push('Visuais: ' + seg.visualDescriptions.join(' | '));
@@ -431,12 +431,12 @@ function findThumbnail(outDir) {
 }
 
 async function processJob(job) {
-  // SECURITY (revisão 2026-12-08): o job.id vem do servidor e é usado para
+  // SECURITY (revisÃ£o 2026-12-08): o job.id vem do servidor e Ã© usado para
   // montar caminhos no disco e vai para o comando de render (shell). Um id
   // com `../` ou caracteres de shell escaparia da pasta de jobs. O id real
-  // é UUID gerado pelo banco — recusar qualquer outro formato.
+  // Ã© UUID gerado pelo banco â€” recusar qualquer outro formato.
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(job.id || ''))) {
-    throw new Error('Job com id inválido — recusado: ' + String(job.id || '').slice(0, 40));
+    throw new Error('Job com id invÃ¡lido â€” recusado: ' + String(job.id || '').slice(0, 40));
   }
   const jobDir = path.join(WORKDIR, job.id);
   const outDir = path.join(jobDir, 'output');
@@ -489,7 +489,7 @@ async function processJob(job) {
         }
       }
       if (!ok) {
-        throw new Error('Nenhum agente gerou ' + spec.file + ' — ' + failures.join(' | '));
+        throw new Error('Nenhum agente gerou ' + spec.file + ' â€” ' + failures.join(' | '));
       }
     } else {
       log('Modo assistido: rode seu agente apontando para', jobDir);
@@ -506,7 +506,7 @@ async function processJob(job) {
     if (uploading && uploading.canceled) throw Object.assign(new Error('Job cancelado pelo dono'), { canceled: true });
     const uploaded = await uploadAsset(job.id, outFile, spec);
 
-    // Thumbnail gerada pelo agente (full/render) — o agent-publish aplica no
+    // Thumbnail gerada pelo agente (full/render) â€” o agent-publish aplica no
     // YouTube antes de apagar o arquivo do bucket. No stage 'thumbnail' o
     // proprio arquivo principal JA E a capa.
     const isThumbnailJob = job.stage === 'thumbnail';
@@ -549,26 +549,39 @@ async function processJob(job) {
   }
 }
 
-async function main() {
-  const me = await api('agent_whoami');
-  const agent = me.agent || {};
-  log('Conectado como', agent.name || '(sem nome)', '(' + agent.kind + ')', '-', agent.user_email);
-  log('Agentes instalados:', 'OpenCode=' + (AGENT_BINS.opencode ? 'sim' : 'nao') + ' Hermes=' + (AGENT_BINS.hermes ? 'sim' : 'nao'));
+let CONFIG_SIG = '';
+let HERMES_CHECKED = '';
 
-  // Chaves e ordem de prioridade salvas no painel (user_settings via agent_config).
+/**
+ * Le as chaves e a ordem dos agentes do painel (agent_config). Chamado no boot
+ * e antes de cada job, para que mudar a prioridade no painel valha sem
+ * reiniciar o worker.
+ */
+async function loadAgentConfig() {
   try {
     const cfg = await api('agent_config');
     if (cfg && cfg.hermes_api_url) HERMES.url = String(cfg.hermes_api_url).replace(/\/+$/, '');
     if (cfg && cfg.hermes_api_key) { KEYS.hermes = String(cfg.hermes_api_key); HERMES.key = KEYS.hermes; }
     if (cfg && cfg.opencode_api_key) KEYS.opencode = String(cfg.opencode_api_key);
     if (cfg && Array.isArray(cfg.agent_priority) && cfg.agent_priority.length) {
-      PRIORITY = cfg.agent_priority.filter((k) => k === 'opencode' || k === 'hermes');
+      const order = cfg.agent_priority.filter((k) => k === 'opencode' || k === 'hermes');
+      if (order.length) PRIORITY = order;
     }
-    log('Chaves salvas no painel: Hermes=' + (KEYS.hermes ? 'sim' : 'nao') + ' OpenCode=' + (KEYS.opencode ? 'sim' : 'nao'));
-    if (HERMES.key && HERMES.url) {
+
+    const sig = JSON.stringify([HERMES.url, KEYS.hermes, KEYS.opencode, PRIORITY]);
+    if (sig !== CONFIG_SIG) {
+      CONFIG_SIG = sig;
+      log('Chaves do painel: Hermes=' + (KEYS.hermes ? 'sim' : 'nao') + ' OpenCode=' + (KEYS.opencode ? 'sim' : 'nao'));
+      log('Ordem de prioridade:', chainLabels(buildAgentChain()));
+    }
+
+    // /health so quando a URL/chave do Hermes muda (evita ping a cada job).
+    const hermesSig = HERMES.url + '|' + KEYS.hermes;
+    if (KEYS.hermes && HERMES.url && hermesSig !== HERMES_CHECKED) {
+      HERMES_CHECKED = hermesSig;
       try {
         const health = await fetch(HERMES.url + '/health', {
-          headers: { Authorization: 'Bearer ' + HERMES.key },
+          headers: { Authorization: 'Bearer ' + KEYS.hermes },
           signal: AbortSignal.timeout(8000),
         });
         log('Hermes /health:', health.status);
@@ -577,9 +590,17 @@ async function main() {
       }
     }
   } catch (err) {
-    log('agent_config indisponivel:', err.message);
+    log('agent_config indisponivel:', err.message + ' (usando ambiente)');
   }
-  log('Ordem de prioridade:', chainLabels(buildAgentChain()));
+}
+
+async function main() {
+  const me = await api('agent_whoami');
+  const agent = me.agent || {};
+  log('Conectado como', agent.name || '(sem nome)', '(' + agent.kind + ')', '-', agent.user_email);
+  log('Agentes instalados:', 'OpenCode=' + (AGENT_BINS.opencode ? 'sim' : 'nao') + ' Hermes=' + (AGENT_BINS.hermes ? 'sim' : 'nao'));
+
+  await loadAgentConfig();
 
   process.on('SIGINT', () => {
     log('Encerrando worker.');
@@ -604,6 +625,8 @@ async function main() {
       continue;
     }
 
+    // Pega a ordem/chaves atuais do painel antes de cada job.
+    await loadAgentConfig();
     await processJob(job);
     if (ONCE) break;
   }
