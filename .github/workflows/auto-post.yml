@@ -14,6 +14,12 @@ on:
         description: 'ID do projeto para forçar execução (opcional)'
         required: false
 
+# SECURITY (revisão 2026-12-08): menor privilégio — o runner só lê o repo
+# e roda scripts; sem este bloco o GITHUB_TOKEN herda permissões padrão
+# (que incluem escrita).
+permissions:
+  contents: read
+
 jobs:
   auto-post:
     runs-on: ubuntu-latest

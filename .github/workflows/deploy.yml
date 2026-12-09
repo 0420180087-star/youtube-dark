@@ -152,8 +152,10 @@ jobs:
           VITE_BASE_URL: ${{ secrets.VITE_BASE_URL }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
-          VITE_PEXELS_API_KEY: ${{ secrets.VITE_PEXELS_API_KEY }}
+          # SECURITY (revisão 2026-12-08): NUNCA embutir chaves de API no
+          # bundle (VITE_* vai para o JavaScript público do GitHub Pages e
+          # qualquer visitante extrai a chave). As chaves Gemini/Pexels
+          # agora vêm só de user_settings (via Edge Function user-data).
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
         run: npm run build
 
