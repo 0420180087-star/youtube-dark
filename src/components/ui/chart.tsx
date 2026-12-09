@@ -59,6 +59,20 @@ const ChartContainer = React.forwardRef<
 ChartContainer.displayName = "Chart";
 
 const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
+  // SECURITY (revisão 2026-12-08): este <style> é montado com
+  // dangerouslySetInnerHTML a partir de `config` (cores e chaves). Um valor
+  // como `red; } </style><script>...` quebraria o bloco e injetaria HTML.
+  // Só aceitar cores CSS seguras e chaves/id alfanuméricos; o resto é
+  // descartado em vez de ir para o HTML.
+  const safeColor = (value: unknown): string | null => {
+    if (typeof value !== 'string') return null;
+    const v = value.trim();
+    if (/^(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\)|hsla?\([\d\s.,%]+\)|[a-zA-Z]+|var\(--[a-zA-Z0-9-]+\)|transparent|currentColor)$/.test(v)) return v;
+    return null;
+  };
+  const safeKey = (value: string): string | null =>
+    /^[a-zA-Z0-9_-]+$/.test(value) ? value : null;
+  const safeId = /^[a-zA-Z0-9_-]+$/.test(id) ? id : 'chart';
   const colorConfig = Object.entries(config).filter(([_, config]) => config.theme || config.color);
 
   if (!colorConfig.length) {
@@ -71,11 +85,12 @@ const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
         __html: Object.entries(THEMES)
           .map(
             ([theme, prefix]) => `
-${prefix} [data-chart=${id}] {
+${prefix} [data-chart=${safeId}] {
 ${colorConfig
   .map(([key, itemConfig]) => {
-    const color = itemConfig.theme?.[theme as keyof typeof itemConfig.theme] || itemConfig.color;
-    return color ? `  --color-${key}: ${color};` : null;
+    const color = safeColor(itemConfig.theme?.[theme as keyof typeof itemConfig.theme] || itemConfig.color);
+    const k = safeKey(key);
+    return color && k ? `  --color-${k}: ${color};` : null;
   })
   .join("\n")}
 }
