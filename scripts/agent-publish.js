@@ -123,6 +123,30 @@ function thumbnailBufferFromDataUrl(value) {
     : Buffer.from(decodeURIComponent(match[3]), 'utf8');
 }
 
+// SECURITY (revisão 2026-12-08): o caminho do vídeo/thumbnail vem do
+// `result` que o agente local gravou. Sem validar, um agente comprometido
+// podia apontar para o vídeo de OUTRO usuário no bucket e publicá-lo no
+// canal da vítima (ou apagar o arquivo alheio no fim). O caminho tem que
+// ser `<email-do-dono>/<job-id>/<arquivo>`, sem '..'.
+function assertOwnedBucketPath(bucketPath, ownerEmail) {
+  const p = String(bucketPath || '');
+  if (!p.startsWith(ownerEmail + '/') || p.includes('..') || p.includes('\\')) {
+    throw new Error('Caminho do bucket fora da pasta do dono do job: ' + p);
+  }
+}
+
+// Mesma proteção SSRF do videoRenderer, para a thumbnail do projeto quando
+// ela é uma URL http(s) (o resto do fluxo usa download do bucket).
+const ALLOWED_THUMB_HOSTS = new Set(['images.pexels.com', 'videos.pexels.com', 'storage.googleapis.com']);
+const ALLOWED_THUMB_SUFFIXES = ['.googleusercontent.com', '.gstatic.com', '.pexels.com'];
+function assertSafeThumbUrl(url) {
+  const parsed = new URL(String(url));
+  if (parsed.protocol !== 'https:') throw new Error('Thumbnail só por HTTPS');
+  const host = parsed.hostname.toLowerCase();
+  const ok = ALLOWED_THUMB_HOSTS.has(host) || ALLOWED_THUMB_SUFFIXES.some((s) => host.endsWith(s));
+  if (!ok) throw new Error('Host de thumbnail não permitido: ' + host);
+}
+
 /**
  * Capa da publicacao: usa a thumbnail que o agente devolveu ao bucket; se ele
  * nao mandou nenhuma, aproveita a thumbnail que a plataforma ja gerou para o
@@ -132,6 +156,7 @@ function thumbnailBufferFromDataUrl(value) {
 async function resolveThumbnailBase64(job, video, tmpDir) {
   const thumbPath = String(job.result?.thumbnail_path || '');
   if (thumbPath) {
+    assertOwnedBucketPath(thumbPath, job.user_email);
     const localThumb = path.join(tmpDir, 'thumbnail.jpg');
     await downloadToFile(thumbPath, localThumb);
     return fs.readFileSync(localThumb).toString('base64');
@@ -148,9 +173,12 @@ async function resolveThumbnailBase64(job, video, tmpDir) {
     return buffer.toString('base64');
   }
   if (/^https?:\/\//i.test(source)) {
+    assertSafeThumbUrl(source);
     const res = await fetch(source);
     if (!res.ok) throw new Error('Falha ao baixar a thumbnail do projeto: HTTP ' + res.status);
-    return Buffer.from(await res.arrayBuffer()).toString('base64');
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 20 * 1024 * 1024) throw new Error('Thumbnail grande demais');
+    return buf.toString('base64');
   }
   log('Thumbnail do projeto em formato nao suportado; seguindo sem capa.');
   return null;
@@ -168,6 +196,10 @@ async function publishOne(job) {
     await failPublish(job, 'job sem result.video_path');
     return;
   }
+  // SECURITY: só publicar (e depois apagar) vídeo da pasta do dono do job.
+  assertOwnedBucketPath(videoPath, job.user_email);
+  const thumbPathCheck = String(job.result?.thumbnail_path || '');
+  if (thumbPathCheck) assertOwnedBucketPath(thumbPathCheck, job.user_email);
   if (!job.video_id) {
     await failPublish(job, 'job sem video_id (nao sei qual video do projeto atualizar)');
     return;
@@ -184,6 +216,13 @@ async function publishOne(job) {
   }
 
   const data = projectRow.data || {};
+  // SECURITY (revisão 2026-12-08): o job tem que ser do dono do projeto.
+  // Sem isso, um usuário podia enfileirar um job apontando para o projeto
+  // de outra pessoa e publicar o próprio vídeo no canal dela.
+  if (job.user_email && String(job.user_email).toLowerCase() !== String(projectRow.user_email || '').toLowerCase()) {
+    await failPublish(job, 'job de outro usuário (' + job.user_email + ') — não é dono do projeto');
+    return;
+  }
   const videos = Array.isArray(data.videos) ? data.videos : [];
   const videoIndex = videos.findIndex((v) => v.id === job.video_id);
   if (videoIndex === -1) {

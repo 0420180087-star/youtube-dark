@@ -9,7 +9,7 @@ import ffmpeg from 'fluent-ffmpeg';
 import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
-import { pipeline, Readable } from 'stream';
+import { pipeline, Readable, Transform } from 'stream';
 import { spawn } from 'child_process';
 
 const streamPipeline = promisify(pipeline);
@@ -24,21 +24,66 @@ const NARRATION_TAIL_SECONDS = 0.25;
 export const getClipDuration = (visual, segment) =>
   Math.max(0.5, Number(visual?.duration) || Number(segment?.estimatedDuration) || 5);
 
+// SECURITY (revisão 2026-12-08): downloads SSRF — as URLs vêm de dados do
+// projeto / da IA (visual.url, musicUrl), ou seja, de conteúdo controlado
+// pelo usuário. Sem validação, o runner (GitHub Actions) podia ser usado
+// para buscar qualquer URL interna (ex.: metadados da nuvem
+// 169.254.169.254) ou arquivos gigantes. Só HTTPS, só hosts de mídia
+// conhecidos, sem localhost/IP privado, e com teto de tamanho.
+const ALLOWED_DOWNLOAD_HOSTS = new Set([
+  'images.pexels.com',
+  'videos.pexels.com',
+  'images.unsplash.com',
+  'cdn.pixabay.com',
+  'storage.googleapis.com',
+  'generativelanguage.googleapis.com',
+]);
+const ALLOWED_DOWNLOAD_SUFFIXES = ['.googleusercontent.com', '.gstatic.com', '.pexels.com'];
+const MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024;
+const ALLOWED_DATA_MIMES = new Set([
+  'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml',
+  'video/mp4', 'video/webm', 'video/quicktime', 'audio/mpeg', 'audio/mp4', 'audio/wav',
+]);
+
+function assertSafeDownloadUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(String(url));
+  } catch {
+    throw new Error('URL de download inválida');
+  }
+  if (parsed.protocol !== 'https:') throw new Error('Download só por HTTPS: ' + parsed.protocol);
+  const host = parsed.hostname.toLowerCase();
+  const isLocal = host === 'localhost' || host.endsWith('.local') ||
+    /^127\./.test(host) || host === '::1' || host === '[::1]' ||
+    /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(host) ||
+    host === '169.254.169.254' || /^0\./.test(host);
+  if (isLocal) throw new Error('Download de host interno bloqueado: ' + host);
+  const allowed = ALLOWED_DOWNLOAD_HOSTS.has(host) ||
+    ALLOWED_DOWNLOAD_SUFFIXES.some((s) => host.endsWith(s));
+  if (!allowed) throw new Error('Host de download não permitido: ' + host);
+}
+
 // ─── Download file with retries and validation ───────────────────────────────
 export async function downloadFile(url, destPath, retries = 3) {
   if (/^data:/i.test(url)) {
     // Aceita parâmetros no mime (ex.: data:image/svg+xml;charset=utf-8,...)
     const match = String(url).match(/^data:([^,]*?)(;base64)?,(.*)$/s);
     if (!match) throw new Error('Invalid data URL');
+    const mime = String(match[1] || '').split(';')[0].toLowerCase();
+    if (mime && !ALLOWED_DATA_MIMES.has(mime)) throw new Error('Data URL com tipo não permitido: ' + mime);
     const isBase64 = Boolean(match[2]);
     const payload = match[3] || '';
     const buffer = isBase64
       ? Buffer.from(payload, 'base64')
       : Buffer.from(decodeURIComponent(payload), 'utf8');
     if (buffer.length < 100) throw new Error(`Data URL too small: ${buffer.length} bytes`);
+    if (buffer.length > MAX_DOWNLOAD_BYTES) throw new Error('Data URL grande demais');
     fs.writeFileSync(destPath, buffer);
     return;
   }
+
+  assertSafeDownloadUrl(url);
 
   for (let attempt = 1; attempt <= retries; attempt++) {
     const controller = new AbortController();
@@ -50,8 +95,18 @@ export async function downloadFile(url, destPath, retries = 3) {
       });
       clearTimeout(timer);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const declared = Number(res.headers.get('content-length') || 0);
+      if (declared > MAX_DOWNLOAD_BYTES) throw new Error(`Arquivo grande demais: ${declared} bytes`);
       const body = typeof res.body?.getReader === 'function' ? Readable.fromWeb(res.body) : res.body;
-      await streamPipeline(body, fs.createWriteStream(destPath));
+      let received = 0;
+      const counting = new Transform({
+        transform(chunk, _enc, cb) {
+          received += chunk.length;
+          if (received > MAX_DOWNLOAD_BYTES) cb(new Error('Arquivo grande demais (limite 300 MB)'));
+          else cb(null, chunk);
+        },
+      });
+      await streamPipeline(body, counting, fs.createWriteStream(destPath));
 
       // Validate: file must be non-empty. Some generated SVG/JPEG fallbacks are
       // legitimately small, so do not reject them solely for being under 10KB.

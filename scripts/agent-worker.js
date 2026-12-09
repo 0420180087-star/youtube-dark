@@ -391,6 +391,13 @@ function findThumbnail(outDir) {
 }
 
 async function processJob(job) {
+  // SECURITY (revisão 2026-12-08): o job.id vem do servidor e é usado para
+  // montar caminhos no disco e vai para o comando de render (shell). Um id
+  // com `../` ou caracteres de shell escaparia da pasta de jobs. O id real
+  // é UUID gerado pelo banco — recusar qualquer outro formato.
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(job.id || ''))) {
+    throw new Error('Job com id inválido — recusado: ' + String(job.id || '').slice(0, 40));
+  }
   const jobDir = path.join(WORKDIR, job.id);
   const outDir = path.join(jobDir, 'output');
   const spec = outputSpec(job.stage);

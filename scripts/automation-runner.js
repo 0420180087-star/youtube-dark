@@ -360,6 +360,17 @@ async function consumeKeyDrops(privateKey) {
       let tokenExpired = false;
       if (payload.token) {
         try {
+          // SECURITY (revisão 2026-12-08): além do e-mail, conferir a
+          // audiência do token — um token emitido para OUTRO app Google
+          // não pode validar o pacote de chaves, mesmo com o mesmo e-mail.
+          const audRes = await fetch('https://www.googleapis.com/oauth2/v3/tokeninfo', {
+            headers: { Authorization: `Bearer ${payload.token}` }, signal: AbortSignal.timeout(15_000),
+          });
+          const expectedAud = YOUTUBE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || '';
+          if (audRes.ok && expectedAud) {
+            const audInfo = await audRes.json().catch(() => ({}));
+            if (audInfo?.aud && audInfo.aud !== expectedAud) throw new Error('token emitido para outro app Google');
+          }
           const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
             headers: { Authorization: `Bearer ${payload.token}` }, signal: AbortSignal.timeout(15_000),
           });
@@ -911,12 +922,15 @@ async function geminiGenerate(prompt, maxTokens = 4096) {
     const model = await getTextModel();
     const res = await raceTimeout(
       axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { maxOutputTokens: maxTokens, temperature: 0.9 },
         },
-        { timeout: NET_TIMEOUT.TEXT }
+        // SECURITY (revisão 2026-12-08): chave no cabeçalho x-goog-api-key,
+        // nunca na query string (?key=...), onde vazava para logs do
+        // GitHub Actions, proxies e URLs registradas.
+        { timeout: NET_TIMEOUT.TEXT, headers: { 'x-goog-api-key': GEMINI_API_KEY } }
       ),
       NET_TIMEOUT.TEXT + 5_000,
       'Gemini (texto)'
@@ -1051,12 +1065,13 @@ async function requestThumbnailImage(spec, prompt) {
         geminiRequestCount++;
         const res = await raceTimeout(
           axios.post(
-            `https://generativelanguage.googleapis.com/v1beta/models/${spec.id}:generateContent?key=${GEMINI_API_KEY}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/${spec.id}:generateContent`,
             {
               contents: [{ parts: [{ text: prompt }] }],
               generationConfig: { responseModalities: ['IMAGE', 'TEXT'], ...(imageConfig ? { imageConfig } : {}) },
             },
-            { timeout: NET_TIMEOUT.IMAGE }
+            // SECURITY (revisão 2026-12-08): chave no cabeçalho, não na URL.
+            { timeout: NET_TIMEOUT.IMAGE, headers: { 'x-goog-api-key': GEMINI_API_KEY } }
           ),
           NET_TIMEOUT.IMAGE + 5_000,
           `Gemini (${spec.id})`
