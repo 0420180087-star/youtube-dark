@@ -59,7 +59,7 @@ const ProgressPanel: React.FC = () => {
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold text-white flex items-center gap-2">
           <Activity className="w-5 h-5 text-orange-400 animate-pulse" />
-          Pipeline em Execução
+          Geração em execução
         </h2>
         <div className="flex items-center gap-3 text-xs text-slate-400">
           <span>Total: <span className="text-white font-mono">{formatElapsed(elapsed)}</span></span>
@@ -68,7 +68,7 @@ const ProgressPanel: React.FC = () => {
       </div>
 
       {/* Step Progress Bar */}
-      <div role="progressbar" aria-label="Progresso do pipeline" aria-valuemin={0} aria-valuemax={ALL_STEPS.length} aria-valuenow={Math.max(0, currentIdx + 1)} aria-valuetext={autoPilotProgress.currentStep ? STEP_LABELS[autoPilotProgress.currentStep] : undefined} className="flex items-center gap-1">
+      <div role="progressbar" aria-label="Progresso da geração" aria-valuemin={0} aria-valuemax={ALL_STEPS.length} aria-valuenow={Math.max(0, currentIdx + 1)} aria-valuetext={autoPilotProgress.currentStep ? STEP_LABELS[autoPilotProgress.currentStep] : undefined} className="flex items-center gap-1">
         {ALL_STEPS.map((step, idx) => {
           const isDone = idx < currentIdx;
           const isCurrent = idx === currentIdx;
@@ -77,8 +77,8 @@ const ProgressPanel: React.FC = () => {
               <div className={`h-1.5 w-full rounded-full transition-all duration-500 ${
                 isDone ? 'bg-green-500' : isCurrent ? 'bg-orange-500 animate-pulse' : 'bg-slate-800'
               }`} />
-              <span className={`hidden sm:block text-[10px] font-medium truncate max-w-full ${
-                isDone ? 'text-green-400' : isCurrent ? 'text-orange-400' : 'text-slate-600'
+              <span className={`hidden sm:block text-xs font-medium truncate max-w-full ${
+                isDone ? 'text-green-400' : isCurrent ? 'text-orange-300' : 'text-slate-400'
               }`}>
                 {STEP_LABELS[step].split(' ')[0]}
               </span>
@@ -110,9 +110,9 @@ const StandbyVideos: React.FC = () => {
     <div className="bg-yellow-950/20 border border-yellow-600/30 rounded-2xl p-5 space-y-3">
       <h2 className="text-sm font-bold text-yellow-400 flex items-center gap-2">
         <PauseCircle className="w-5 h-5" />
-        Vídeos em Standby ({standbyVideos.length})
+        Vídeos em espera para nova tentativa ({standbyVideos.length})
       </h2>
-      <p className="text-[11px] text-slate-400">
+      <p className="text-sm text-slate-300">
         Falhas transitórias são reprocessadas sozinhas (até 4 tentativas, com espera crescente).
         Só os itens marcados como "tentativas esgotadas" precisam de você.
       </p>
@@ -130,27 +130,27 @@ const StandbyVideos: React.FC = () => {
               <AlertTriangle className={`w-4 h-4 flex-shrink-0 ${exhausted ? 'text-red-500' : 'text-yellow-500'}`} />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-white truncate">{v.title}</span>
-                  <span className="text-[10px] text-slate-500">({v.projectTitle})</span>
+                  <span className="text-sm font-bold text-white truncate">{v.title}</span>
+                  <span className="text-xs text-slate-400">({v.projectTitle})</span>
                 </div>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
-                  <span className="text-[10px] bg-red-500/10 text-red-400 px-2 py-0.5 rounded border border-red-500/20">
+                  <span className="text-xs bg-red-500/10 text-red-300 px-2 py-0.5 rounded border border-red-500/20">
                     Falhou em: {v.standbyInfo ? STEP_LABELS[v.standbyInfo.failedStep] : '?'}
                   </span>
                   {exhausted ? (
-                    <span className="text-[10px] bg-red-500/20 text-red-300 px-2 py-0.5 rounded border border-red-500/30 font-bold">
+                    <span className="text-xs bg-red-500/20 text-red-200 px-2 py-0.5 rounded border border-red-500/30 font-bold">
                       Tentativas esgotadas ({retries}/4) — precisa de ação manual
                     </span>
                   ) : (
-                    <span className="text-[10px] bg-blue-500/10 text-blue-300 px-2 py-0.5 rounded border border-blue-500/20">
-                      Retry automático {retries}/4
+                    <span className="text-xs bg-blue-500/10 text-blue-200 px-2 py-0.5 rounded border border-blue-500/20">
+                      Nova tentativa automática {retries}/4
                       {willRetryAt ? ` — ${formatTimeUntil(willRetryAt)}` : ' — no próximo ciclo'}
                     </span>
                   )}
-                  <span className="text-[10px] text-slate-500 truncate">{v.standbyInfo?.errorMessage}</span>
+                  <span className="text-xs text-slate-400 break-words">{v.standbyInfo?.errorMessage}</span>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-slate-600 group-hover:text-yellow-400 transition-colors" />
+              <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-yellow-400 transition-colors" />
             </Link>
           );
         })}
@@ -163,6 +163,21 @@ const StandbyVideos: React.FC = () => {
 const AutoPilotProjects: React.FC = () => {
   const { projects, autoPilotLog, isAutoPilotRunning, triggerAutoPilotNow, releaseAutoPilotLock, getNextAutoRunInfo } = useProjects();
   const [remoteLogs, setRemoteLogs] = useState<AutoPilotLogEntry[]>([]);
+  // Feedback por projeto do "Executar Agora" (a execução em si é disparada
+  // sem bloquear a tela; aqui só registramos início/erro do disparo).
+  const [runFeedback, setRunFeedback] = useState<Record<string, { kind: 'starting' | 'started' | 'error'; message: string; at: string }>>({});
+  const [confirmReleaseId, setConfirmReleaseId] = useState<string | null>(null);
+
+  const handleRunNow = async (projectId: string, projectTitle: string) => {
+    const at = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    setRunFeedback(prev => ({ ...prev, [projectId]: { kind: 'starting', message: `Iniciando a geração de ${projectTitle} nesta aba…`, at } }));
+    try {
+      await triggerAutoPilotNow(projectId);
+      setRunFeedback(prev => ({ ...prev, [projectId]: { kind: 'started', message: `Geração iniciada às ${at} nesta aba. Acompanhe no painel de progresso e na atividade recente abaixo.`, at } }));
+    } catch (e: any) {
+      setRunFeedback(prev => ({ ...prev, [projectId]: { kind: 'error', message: `Não foi possível iniciar: ${String(e?.message || e)}`, at } }));
+    }
+  };
   const autoProjects = projects.filter(p => p.scheduleSettings?.autoGenerate);
   const isRunning = isAutoPilotRunning;
 
@@ -198,14 +213,32 @@ const AutoPilotProjects: React.FC = () => {
   const mergedLog = [...remoteLogs, ...autoPilotLog]
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
-  // Has the GitHub Actions runner produced any log in the last 60 min?
-  // If not, warn the user that "enqueued for headless" won't actually run.
+  // Critério alinhado com Saúde/painel de teste: heartbeat até 20 min =
+  // ativa, 21–90 = atenção, >90 = provavelmente parada. Aqui o sinal é o
+  // registro de execução (mais esparso que o heartbeat), então o alerta
+  // só aparece acima de 90 min sem registro.
   const headlessRunnerRecentlySeen = remoteLogs.some(l =>
     l.runner === 'github-actions' &&
-    Date.now() - new Date(l.timestamp).getTime() < 60 * 60 * 1000
+    Date.now() - new Date(l.timestamp).getTime() < 90 * 60 * 1000
   );
 
-  if (autoProjects.length === 0) return null;
+  if (autoProjects.length === 0) {
+    return (
+      <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <h2 className="text-sm font-bold text-white flex items-center gap-2">
+          <Bot className="w-5 h-5 text-orange-400" />
+          Projetos com automação ativa
+        </h2>
+        <p className="text-sm text-slate-300">
+          Nenhum projeto está com a geração automática ligada, então nada é gerado sozinho por enquanto.
+          Para ativar, abra um projeto e ligue a opção de geração automática nas configurações dele.
+        </p>
+        <Link to="/projects" className="inline-flex min-h-[44px] items-center gap-2 bg-orange-600 hover:bg-orange-500 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors">
+          Abrir meus projetos <ArrowRight aria-hidden="true" className="w-4 h-4" />
+        </Link>
+      </div>
+    );
+  }
 
   const logIcon = (status: AutoPilotLogEntry['status']) => {
     switch(status) {
@@ -221,9 +254,9 @@ const AutoPilotProjects: React.FC = () => {
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold text-white flex items-center gap-2">
           <Bot className="w-5 h-5 text-orange-400" />
-          Auto-Pilot Projects
+          Projetos com automação ativa
         </h2>
-        <span className="text-[11px] text-slate-400 uppercase tracking-wider">
+        <span className="text-xs text-slate-300 uppercase tracking-wider">
           {autoProjects.length} projeto{autoProjects.length > 1 ? 's' : ''} ativo{autoProjects.length > 1 ? 's' : ''}
         </span>
       </div>
@@ -238,7 +271,7 @@ const AutoPilotProjects: React.FC = () => {
             <div key={p.id} className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-white break-words min-w-0">{p.title}</h3>
-                <span className="text-[10px] bg-orange-500/10 text-orange-400 px-2 py-0.5 rounded-full border border-orange-500/20 font-medium">
+                <span className="text-xs bg-orange-500/10 text-orange-300 px-2 py-0.5 rounded-full border border-orange-500/20 font-medium">
                   {freqLabel}
                 </span>
               </div>
@@ -249,39 +282,63 @@ const AutoPilotProjects: React.FC = () => {
               </div>
               
               <div className="flex items-center gap-2 text-xs">
-                <Timer className="w-3.5 h-3.5 text-slate-500" />
+                <Timer className="w-4 h-4 text-slate-400" />
                 {info.nextRunDate ? (
                   <span className={info.isEligible ? 'text-green-400 font-medium' : 'text-slate-400'}>
                     Próximo: {info.isEligible ? 'Pronto agora!' : formatTimeUntil(info.nextRunDate)}
                   </span>
                 ) : (
-                  <span className="text-slate-500">Sem agendamento</span>
+                  <span className="text-slate-400">Sem próxima execução marcada</span>
                 )}
               </div>
               {p.autopilotLockedUntil && new Date(p.autopilotLockedUntil) > new Date() && (
-                <div className="flex items-center justify-between gap-2 text-[11px] text-orange-300 bg-orange-500/10 border border-orange-500/20 rounded-lg px-2.5 py-2">
+                <div className="space-y-2 text-sm text-orange-200 bg-orange-500/10 border border-orange-500/20 rounded-lg px-3 py-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
-                    <span className="truncate">Lock ativo: {p.autopilotLockedBy || 'processando'}</span>
+                    <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin flex-shrink-0" />
+                    <span className="break-words">Trava de execução ativa ({p.autopilotLockedBy || 'processando'}): outra execução está cuidando deste projeto para não gerar vídeo duplicado.</span>
                   </div>
-                  <button
-                    onClick={() => releaseAutoPilotLock(p.id)}
-                    className="text-[11px] min-h-[36px] font-bold text-orange-100 hover:text-white bg-orange-500/20 hover:bg-orange-500/40 px-3 py-1 rounded-lg flex-shrink-0"
-                    title="Liberar lock preso (use se um runner travou)"
-                  >
-                    Liberar
-                  </button>
+                  {confirmReleaseId === p.id ? (
+                    <div role="alert" className="space-y-2">
+                      <p className="text-sm">Liberar a trava mesmo assim? Só faça isso se a execução travou de verdade — liberar com uma execução viva pode gerar vídeo duplicado.</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() => { setConfirmReleaseId(null); void releaseAutoPilotLock(p.id); }}
+                          className="min-h-[44px] font-bold text-white bg-red-600 hover:bg-red-500 px-3 py-2 rounded-lg"
+                        >
+                          Sim, liberar a trava
+                        </button>
+                        <button
+                          onClick={() => setConfirmReleaseId(null)}
+                          className="min-h-[44px] font-bold text-slate-100 bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setConfirmReleaseId(p.id)}
+                      aria-label={`Liberar a trava de execução de ${p.title}`}
+                      className="min-h-[44px] font-bold text-orange-100 hover:text-white bg-orange-500/20 hover:bg-orange-500/40 px-3 py-2 rounded-lg"
+                    >
+                      Liberar trava…
+                    </button>
+                  )}
                 </div>
               )}
 
               <div className="flex gap-2">
                 <button
-                  onClick={() => triggerAutoPilotNow(p.id)}
-                  disabled={isRunning}
-                  className="flex-1 min-h-[44px] flex items-center justify-center gap-1.5 bg-orange-600 hover:bg-orange-500 disabled:bg-slate-700 disabled:text-slate-400 text-white text-xs font-bold py-2 rounded-lg transition-colors"
+                  onClick={() => void handleRunNow(p.id, p.title)}
+                  disabled={isRunning || runFeedback[p.id]?.kind === 'starting'}
+                  aria-label={`Executar agora a geração automática de ${p.title}`}
+                  title={isRunning ? 'Já existe uma geração em andamento nesta aba; aguarde ela terminar.' : undefined}
+                  className="flex-1 min-h-[44px] flex items-center justify-center gap-1.5 bg-orange-600 hover:bg-orange-500 disabled:bg-slate-700 disabled:text-slate-300 text-white text-sm font-bold py-2 rounded-lg transition-colors"
                 >
-                  <Zap className="w-3.5 h-3.5" />
-                  {isRunning ? 'Executando local...' : 'Executar Agora'}
+                  {runFeedback[p.id]?.kind === 'starting'
+                    ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+                    : <Zap aria-hidden="true" className="w-4 h-4" />}
+                  {runFeedback[p.id]?.kind === 'starting' ? 'Iniciando…' : 'Executar Agora'}
                 </button>
                 <Link
                   to={`/project/${p.id}`}
@@ -292,18 +349,29 @@ const AutoPilotProjects: React.FC = () => {
                   <ArrowRight aria-hidden="true" className="w-4 h-4" />
                 </Link>
               </div>
+              {isRunning && runFeedback[p.id]?.kind !== 'starting' && (
+                <p className="text-xs text-slate-400">Botão pausado: já existe uma geração em andamento nesta aba.</p>
+              )}
+              {runFeedback[p.id] && (
+                <p
+                  role={runFeedback[p.id].kind === 'error' ? 'alert' : 'status'}
+                  className={`text-sm break-words rounded-lg px-3 py-2 border ${runFeedback[p.id].kind === 'error' ? 'text-red-200 bg-red-500/10 border-red-500/30' : runFeedback[p.id].kind === 'started' ? 'text-green-200 bg-green-500/10 border-green-500/30' : 'text-orange-200 bg-orange-500/10 border-orange-500/30'}`}
+                >
+                  {runFeedback[p.id].message}
+                </p>
+              )}
             </div>
           );
         })}
       </div>
 
       {!headlessRunnerRecentlySeen && (
-        <div className="flex items-start gap-2 text-[11px] text-yellow-300 bg-yellow-500/5 border border-yellow-500/20 rounded-lg px-3 py-2">
-          <AlertTriangle className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 text-sm text-yellow-200 bg-yellow-500/5 border border-yellow-500/20 rounded-lg px-3 py-2">
+          <AlertTriangle aria-hidden="true" className="w-4 h-4 text-yellow-400 flex-shrink-0 mt-0.5" />
           <span>
-            Runner headless (GitHub Actions) não deu sinal nos últimos 60 min.
-            "Executar Agora" continuará rodando localmente enquanto esta aba estiver aberta.
-            Para rodar com a página fechada, configure os secrets do workflow no repositório.
+            A automação em nuvem (GitHub Actions) não registrou execução nos últimos 90 min — acima disso ela é considerada provavelmente parada (mesmo critério da Saúde da Automação).
+            "Executar Agora" continua funcionando nesta aba enquanto ela estiver aberta.
+            Para gerar com a página fechada, a automação em nuvem precisa estar configurada no repositório.
           </span>
         </div>
       )}
@@ -313,23 +381,24 @@ const AutoPilotProjects: React.FC = () => {
       {/* Activity Log */}
       {mergedLog.length > 0 && (
         <div className="mt-4 space-y-2">
-          <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Atividade Recente</h3>
+          <h3 className="text-sm font-bold text-slate-300 uppercase tracking-wider">Atividade recente</h3>
           <div className="max-h-56 overflow-y-auto custom-scrollbar space-y-1.5 pr-1">
             {mergedLog.slice(0, 20).map(entry => (
-              <div key={entry.id} className="flex items-start gap-2 text-xs bg-slate-950/50 px-3 py-2 rounded-lg border border-slate-800/50">
+              <div key={entry.id} className="flex items-start gap-2 text-sm bg-slate-950/50 px-3 py-2.5 rounded-lg border border-slate-800/50">
                 {logIcon(entry.status)}
                 <div className="flex-1 min-w-0">
-                  <span className="text-slate-300 font-medium">{entry.projectTitle}</span>
-                  {entry.videoTitle && <span className="text-slate-500"> — {entry.videoTitle}</span>}
-                  {entry.step && <span className="text-slate-600 text-[10px]"> [{STEP_LABELS[entry.step]}]</span>}
-                  {entry.runner && <span className="text-slate-600 text-[10px]"> [{entry.runner}]</span>}
-                  <p className="text-slate-400 break-words" title={entry.message}>{entry.message}</p>
+                  <span className="text-slate-200 font-medium">{entry.projectTitle}</span>
+                  {entry.videoTitle && <span className="text-slate-400"> — {entry.videoTitle}</span>}
+                  {entry.step && <span className="text-slate-400 text-xs"> · etapa: {STEP_LABELS[entry.step]}</span>}
+                  {entry.runner && <span className="text-slate-400 text-xs"> · via {entry.runner === 'github-actions' ? 'automação em nuvem (GitHub Actions)' : entry.runner === 'local' || entry.runner === 'browser' ? 'esta aba' : entry.runner}</span>}
+                  <p className="text-slate-300 break-words leading-relaxed">{entry.message}</p>
                   {entry.elapsedMs && (
-                    <span className="text-[10px] text-slate-600">Duração: {formatElapsed(entry.elapsedMs)}</span>
+                    <span className="text-xs text-slate-400">Duração: {formatElapsed(entry.elapsedMs)}</span>
                   )}
                 </div>
-                <span className="text-[11px] text-slate-400 whitespace-nowrap">
-                  {new Date(entry.timestamp).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}
+                <span className="text-xs text-slate-300 whitespace-nowrap text-right">
+                  {new Date(entry.timestamp).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}
+                  <span className="block">{new Date(entry.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
                 </span>
               </div>
             ))}
@@ -360,16 +429,37 @@ export const Scheduler: React.FC = () => {
     .sort((a, b) => new Date(a.scheduledDate!).getTime() - new Date(b.scheduledDate!).getTime());
 
   const days = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
-  
-  const getVideosForDay = (dayIndex: number) => {
-    return allVideos.filter(v => {
+
+  // Semana atual (segunda a domingo), com a data real de cada coluna.
+  // scheduledDate é um datetime-local completo (ex.: 2026-12-15T14:00),
+  // então dá para filtrar pela data exata — não só pelo dia da semana.
+  const weekStart = (() => {
+    const now = new Date();
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    monday.setDate(monday.getDate() - ((now.getDay() + 6) % 7));
+    return monday;
+  })();
+  const weekDates = days.map((_, index) => {
+    const date = new Date(weekStart);
+    date.setDate(weekStart.getDate() + index);
+    return date;
+  });
+  const sameLocalDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const getVideosForDate = (columnDate: Date) =>
+    allVideos
+      .filter(v => {
         if (v.status !== ProjectStatus.SCHEDULED || !v.scheduledDate) return false;
         const date = new Date(v.scheduledDate);
-        const jsDay = date.getDay(); 
-        const uiDay = jsDay === 0 ? 6 : jsDay - 1;
-        return uiDay === dayIndex;
-    });
-  };
+        return !Number.isNaN(date.getTime()) && sameLocalDay(date, columnDate);
+      })
+      .sort((a, b) => new Date(a.scheduledDate!).getTime() - new Date(b.scheduledDate!).getTime());
+  const scheduledOutsideWeek = scheduledQueue.filter(v => {
+    const date = new Date(v.scheduledDate!);
+    return Number.isNaN(date.getTime()) || !weekDates.some(columnDate => sameLocalDay(date, columnDate));
+  }).length;
+  const formatDayMonth = (date: Date) =>
+    date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 
   return (
     <div className="h-full flex flex-col space-y-6">
@@ -380,20 +470,12 @@ export const Scheduler: React.FC = () => {
             <CalendarIcon className="w-7 h-7 text-orange-400" />
             Calendário & Automação
           </h1>
-          <p className="text-slate-300 text-sm mt-1">Gerencie seu calendário de uploads e o motor auto-pilot.</p>
+          <p className="text-slate-300 text-sm mt-1">Veja os uploads agendados e acompanhe a geração automática dos seus projetos.</p>
         </div>
-        <ul aria-label="Legenda de status" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <ul aria-label="Legenda da grade semanal" className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <li className="flex items-center gap-2 text-sm text-slate-300">
-            <div className="w-2 h-2 rounded-full bg-yellow-500 shadow-[0_0_8px_rgba(234,179,8,0.5)]"></div>
-            Agendado
-          </li>
-          <li className="flex items-center gap-2 text-sm text-slate-300">
-            <div className="w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]"></div>
-            Publicado
-          </li>
-          <li className="flex items-center gap-2 text-sm text-slate-300">
-            <div className="w-2 h-2 rounded-full bg-orange-500 shadow-[0_0_8px_rgba(249,115,22,0.5)]"></div>
-            Standby
+            <div aria-hidden="true" className="w-2 h-2 rounded-full bg-yellow-500 shadow-[0_0_8px_rgba(234,179,8,0.5)]"></div>
+            Agendado (é o que a grade mostra)
           </li>
         </ul>
       </div>
@@ -414,40 +496,41 @@ export const Scheduler: React.FC = () => {
       <div className="flex-1 flex flex-col xl:flex-row gap-6 min-h-[400px]">
         {/* LEFT: WEEKLY CALENDAR GRID */}
         <div className="flex-1 flex flex-col overflow-hidden">
-          <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2">
-            <CalendarIcon className="w-4 h-4" /> Grade Semanal
+          <h3 className="text-sm font-bold text-slate-300 uppercase tracking-wider mb-1 flex items-center gap-2">
+            <CalendarIcon aria-hidden="true" className="w-4 h-4" /> Grade da semana
           </h3>
+          <p className="text-sm text-slate-400 mb-4">
+            Semana de {formatDayMonth(weekDates[0])} a {formatDayMonth(weekDates[6])} — cada coluna mostra só os vídeos agendados naquela data.
+            {scheduledOutsideWeek > 0 && <> {scheduledOutsideWeek} vídeo(s) agendado(s) fora desta semana aparece(m) na Fila de Upload ao lado.</>}
+          </p>
           <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
             {days.map((day, index) => {
-              const dayVideos = getVideosForDay(index);
-              const todayIndex = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1;
-              const isToday = index === todayIndex;
+              const columnDate = weekDates[index];
+              const dayVideos = getVideosForDate(columnDate);
+              const isToday = sameLocalDay(columnDate, new Date());
 
               return (
                 <div key={day} className={`flex flex-col rounded-xl border ${isToday ? 'bg-slate-900/60 border-orange-500/30' : 'bg-slate-900/30 border-slate-800/60'} overflow-hidden transition-colors hover:bg-slate-900/60`}>
                   <div className={`p-3 text-center border-b ${isToday ? 'border-orange-500/20 bg-orange-500/5' : 'border-slate-800/60 bg-slate-900/50'}`}>
-                    <span className={`text-xs font-bold uppercase tracking-wider ${isToday ? 'text-orange-300' : 'text-slate-300'}`}>
-                      {day}{isToday ? ' · hoje' : ''}
+                    <span className={`text-sm font-bold uppercase tracking-wider ${isToday ? 'text-orange-300' : 'text-slate-200'}`}>
+                      {day} {formatDayMonth(columnDate)}{isToday ? ' · hoje' : ''}
                     </span>
-                    <span className="block text-[11px] text-slate-400 mt-0.5">{dayVideos.length} vídeo(s)</span>
+                    <span className="block text-xs text-slate-400 mt-0.5">{dayVideos.length} vídeo(s) nesta data</span>
                   </div>
                   <div className="p-2 flex-1 space-y-2 overflow-y-auto custom-scrollbar relative">
                     {dayVideos.length === 0 && (
-                      <p className="text-[11px] text-slate-500 text-center py-3">Nada agendado</p>
+                      <p className="text-xs text-slate-400 text-center py-3">Nada agendado nesta data</p>
                     )}
                     {dayVideos.map(video => (
                       <Link to={`/project/${video.projectId}/video/${video.id}/editor`} key={video.id} aria-label={`Abrir vídeo ${video.title}`} className="block group relative bg-slate-800/80 backdrop-blur p-2.5 rounded-lg border border-slate-700 hover:border-orange-500/50 hover:shadow-lg transition-all hover:-translate-y-0.5">
-                        <span className="flex items-center gap-1.5 mb-1.5 text-[10px] font-semibold text-slate-300">
-                          <span aria-hidden="true" className={`w-2 h-2 rounded-full ${
-                            video.status === ProjectStatus.PUBLISHED ? 'bg-green-500' :
-                            video.status === ProjectStatus.STANDBY ? 'bg-orange-500' : 'bg-yellow-500'
-                          }`} />
-                          {video.status === ProjectStatus.PUBLISHED ? 'Publicado' : video.status === ProjectStatus.STANDBY ? 'Standby' : 'Agendado'}
+                        <span className="flex items-center gap-1.5 mb-1.5 text-xs font-semibold text-slate-200">
+                          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-yellow-500" />
+                          Agendado
                         </span>
-                        <div className="font-semibold text-slate-200 text-[11px] leading-tight mb-1 line-clamp-2">
+                        <div className="font-semibold text-slate-100 text-sm leading-tight mb-1 line-clamp-2 break-words">
                           {video.title}
                         </div>
-                        <div className="flex items-center text-slate-400 text-[11px]">
+                        <div className="flex items-center text-slate-300 text-xs">
                           <Clock className="w-2.5 h-2.5 mr-1" />
                           <span>{new Date(video.scheduledDate!).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
                         </div>
@@ -467,7 +550,7 @@ export const Scheduler: React.FC = () => {
               <ListOrdered className="w-4 h-4 text-orange-400" />
               Fila de Upload
             </h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">Ordenado por próximo upload · {scheduledQueue.length} na fila</p>
+            <p className="text-xs text-slate-300 mt-0.5">Ordenado por próximo upload · {scheduledQueue.length} na fila</p>
           </div>
 
           <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
@@ -491,7 +574,7 @@ export const Scheduler: React.FC = () => {
                         ? 'bg-gradient-to-r from-orange-900/20 to-slate-900 border-orange-500/40 shadow-lg shadow-orange-900/10' 
                         : 'bg-slate-950 border-slate-800 hover:border-slate-700'
                     }`}>
-                      <div className="absolute -left-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-slate-900 border border-slate-700 rounded-full flex items-center justify-center text-[10px] text-slate-400 font-mono shadow z-10">
+                      <div className="absolute -left-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-slate-900 border border-slate-700 rounded-full flex items-center justify-center text-xs text-slate-300 font-mono shadow z-10">
                         {idx + 1}
                       </div>
 
@@ -501,16 +584,16 @@ export const Scheduler: React.FC = () => {
                             <img src={visual} alt="" loading="lazy" className="w-full h-full object-cover" />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center">
-                              <PlayCircle className="w-5 h-5 text-slate-600" />
+                              <PlayCircle className="w-5 h-5 text-slate-400" />
                             </div>
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex justify-between items-start">
-                            <span className="text-[10px] text-orange-400 font-medium truncate max-w-[100px] block">
+                            <span className="text-xs text-orange-300 font-medium truncate max-w-[100px] block">
                               {video.projectTitle}
                             </span>
-                            <span className="text-[10px] text-slate-500 font-mono whitespace-nowrap">
+                            <span className="text-xs text-slate-300 font-mono whitespace-nowrap">
                               {date.toLocaleDateString(undefined, {month:'short', day:'numeric'})}
                             </span>
                           </div>
@@ -518,12 +601,12 @@ export const Scheduler: React.FC = () => {
                             {video.title}
                           </h4>
                           <div className="flex items-center gap-2 mt-1.5">
-                            <div className="flex items-center text-[10px] text-slate-400 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
+                            <div className="flex items-center text-xs text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
                               <Clock className="w-2.5 h-2.5 mr-1" />
                               {date.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
                             </div>
                             {isNext && (
-                              <span className="text-[9px] font-bold text-green-400 bg-green-400/10 px-1.5 py-0.5 rounded uppercase tracking-wider">
+                              <span className="text-xs font-bold text-green-300 bg-green-400/10 px-1.5 py-0.5 rounded uppercase tracking-wider">
                                 Próximo
                               </span>
                             )}

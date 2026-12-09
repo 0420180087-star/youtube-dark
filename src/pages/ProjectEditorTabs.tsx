@@ -51,9 +51,9 @@ const EmptyState: React.FC<{
     <h3 className="text-2xl font-bold text-white mb-3">{title}</h3>
     <p className="text-slate-400 max-w-md mb-8 leading-relaxed text-base">{description}</p>
     <button onClick={onClick} disabled={isLoading}
-      className="bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white px-8 py-4 rounded-xl font-bold flex items-center gap-2 active:scale-95">
+      className="min-h-[44px] bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white px-8 py-4 rounded-xl font-bold flex items-center gap-2 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">
       {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Wand2 className="w-5 h-5" />}
-      {isLoading ? 'Processing...' : actionLabel}
+      {isLoading ? 'Processando…' : actionLabel}
     </button>
   </div>
 );
@@ -81,103 +81,126 @@ export const ScriptTab: React.FC<ScriptTabProps> = ({
   if (!video.script) {
     return (
       <div className="py-20 border border-dashed border-white/10 rounded-3xl bg-white/5">
-        <EmptyState icon={FileText} title="Blueprint Missing"
-          description="Configure your narrative parameters to generate the video script."
-          actionLabel="Generate Script" onClick={onOpenConfig} />
+        <EmptyState icon={FileText} title="Roteiro ainda não gerado"
+          description="Configure o tom e o contexto para gerar o roteiro do vídeo."
+          actionLabel="Gerar roteiro" onClick={onOpenConfig} />
       </div>
     );
   }
+
+  const totalSegments = video.script.segments.length;
 
   return (
     <div className="flex flex-col gap-6">
       <div className="bg-[#0F1629]/50 backdrop-blur border border-white/5 rounded-2xl p-6">
         <h2 className="text-xl font-bold text-white mb-2">{video.script.title}</h2>
-        <p className="text-slate-400 leading-relaxed text-sm mb-4">{video.script.description}</p>
+        <p className="text-slate-300 leading-relaxed text-sm mb-4">{video.script.description}</p>
         {video.script.ambientMusicDescription && (
           <div className="bg-blue-500/5 border border-blue-500/10 rounded-xl p-4 flex items-start gap-3">
-            <div className="bg-blue-500/20 p-2 rounded-lg"><Music className="w-4 h-4 text-blue-400" /></div>
+            <div className="bg-blue-500/20 p-2 rounded-lg"><Music className="w-4 h-4 text-blue-300" aria-hidden="true" /></div>
             <div>
-              <h4 className="text-[10px] font-bold text-blue-400 uppercase tracking-wider mb-1">Ambient Music Direction</h4>
-              <p className="text-xs text-blue-200/70 italic">{video.script.ambientMusicDescription}</p>
+              <h4 className="text-xs font-bold text-blue-300 uppercase tracking-wider mb-1">Direção da música ambiente</h4>
+              <p className="text-sm text-blue-100/80 italic leading-relaxed">{video.script.ambientMusicDescription}</p>
             </div>
           </div>
         )}
       </div>
 
-      <div className="flex justify-between items-center mb-4">
-        <div className="flex items-center gap-3">
-          <h3 className="text-lg font-bold text-white">Storyboard & Script</h3>
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <h3 className="text-lg font-bold text-white">Roteiro por segmentos</h3>
+          <span className="text-xs font-medium px-2 py-1 rounded bg-white/5 border border-white/10 text-slate-300">
+            {totalSegments} {totalSegments === 1 ? 'segmento' : 'segmentos'}
+          </span>
           {video.script.estimatedDurationMinutes && (
-            <span className={`text-[10px] font-mono px-2 py-1 rounded ${video.script.durationWarning ? 'bg-yellow-500/20 text-yellow-400' : 'bg-green-500/20 text-green-400'}`}>
+            <span className={`text-xs font-mono px-2 py-1 rounded ${video.script.durationWarning ? 'bg-yellow-500/20 text-yellow-300' : 'bg-green-500/20 text-green-300'}`}>
               ~{video.script.estimatedDurationMinutes.toFixed(1)} min • {video.script.totalWords || '?'} palavras
+              {video.script.durationWarning ? ' (duração fora do alvo)' : ''}
             </span>
           )}
         </div>
-        <button onClick={onAutoFillNarrator} disabled={isAutoFillingNarrator}
-          className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl border border-slate-700 flex items-center gap-2 transition-all">
-          {isAutoFillingNarrator ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3 text-orange-400" />}
-          Auto-Fill Narration
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={onAutoFillNarrator} disabled={isAutoFillingNarrator}
+            className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-sm font-bold rounded-xl border border-slate-700 flex items-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+            {isAutoFillingNarrator ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Sparkles className="w-4 h-4 text-orange-400" aria-hidden="true" />}
+            {isAutoFillingNarrator ? 'Preenchendo…' : 'Preencher narração faltante'}
+          </button>
+          <button type="button" onClick={onOpenConfig}
+            className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-bold rounded-xl border border-slate-700 flex items-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+            <RefreshCw className="w-4 h-4 text-orange-400" aria-hidden="true" />
+            Regenerar roteiro
+          </button>
+        </div>
       </div>
 
       <div className="relative">
-        <div className="flex overflow-x-auto gap-4 pb-8 custom-scrollbar snap-x px-1">
-          <div className="flex-shrink-0 w-8" />
+        <div className="flex overflow-x-auto gap-4 pb-8 custom-scrollbar snap-x px-1" aria-label={`Segmentos do roteiro, ${totalSegments} no total`}>
+          <div className="flex-shrink-0 w-2 sm:w-8" aria-hidden="true" />
           {video.script.segments.map((segment, idx) => {
             const relatedScene = video.visualScenes?.find(s => s.segmentIndex === idx);
             return (
-              <div key={idx} className="flex-shrink-0 w-[400px] snap-center flex flex-col group">
+              <div key={idx} className="flex-shrink-0 w-[min(400px,85vw)] snap-center flex flex-col group">
                 <div className="bg-[#0F1629] border border-white/10 rounded-2xl overflow-hidden shadow-xl hover:border-orange-500/50 transition-all flex flex-col h-full">
-                  <div className="bg-white/5 p-4 flex justify-between items-center border-b border-white/5">
-                    <div className="flex items-center gap-3">
-                      <span className="text-xs font-mono text-slate-500">#{String(idx + 1).padStart(2, '0')}</span>
-                      <h4 className="font-bold text-white text-sm truncate max-w-[200px]">{segment.sectionTitle}</h4>
+                  <div className="bg-white/5 p-4 flex justify-between items-center gap-3 border-b border-white/5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="text-xs font-mono text-slate-300 whitespace-nowrap">Segmento {idx + 1} de {totalSegments}</span>
+                      <h4 className="font-bold text-white text-sm truncate max-w-[180px]" title={segment.sectionTitle}>{segment.sectionTitle}</h4>
                     </div>
-                    <span className="text-[10px] font-mono bg-black/40 px-2 py-1 rounded text-slate-400">{segment.estimatedDuration}s</span>
+                    <span className="text-xs font-mono bg-black/40 px-2 py-1 rounded text-slate-300 whitespace-nowrap">{segment.estimatedDuration}s</span>
                   </div>
                   <div className="p-4 flex flex-col gap-4 flex-1">
                     <div className="bg-orange-500/5 border border-orange-500/10 rounded-xl p-3">
-                      <div className="flex items-center gap-2 text-[10px] font-bold text-orange-400 uppercase tracking-wider mb-2">
-                        <Eye className="w-3 h-3" /> Visual Prompt
-                      </div>
-                      {relatedScene && <img src={relatedScene.imageUrl} className="w-full h-32 rounded-lg object-cover border border-white/10 mb-2" alt="" />}
-                      <div className="space-y-1">
-                        {(segment.visualDescriptions || []).map((p, pIdx) => (
-                          <p key={pIdx} className="text-[10px] text-orange-200/50 leading-tight italic line-clamp-1 border-l border-orange-500/20 pl-2">{p}</p>
-                        ))}
-                      </div>
+                      {relatedScene && <img src={relatedScene.imageUrl} className="w-full h-32 rounded-lg object-cover border border-white/10 mb-2" alt={`Cena do segmento ${idx + 1}`} />}
+                      <details>
+                        <summary className="min-h-[44px] flex items-center gap-2 text-xs font-bold text-orange-300 uppercase tracking-wider cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+                          <Eye className="w-4 h-4" aria-hidden="true" /> Prompt visual (toque para expandir)
+                        </summary>
+                        <div className="space-y-2 pt-2">
+                          {(segment.visualDescriptions || []).map((prompt, pIdx) => (
+                            <p key={pIdx} className="text-sm text-orange-100/80 leading-relaxed italic border-l border-orange-500/30 pl-2">{prompt}</p>
+                          ))}
+                          {(segment.visualDescriptions || []).length === 0 && (
+                            <p className="text-sm text-slate-300">Sem prompt visual neste segmento.</p>
+                          )}
+                        </div>
+                      </details>
                     </div>
                     <div className="relative flex-1">
-                      <div className="flex justify-between items-center mb-1">
-                        <div className="flex items-center gap-2 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                          <AlignLeft className="w-3 h-3" /> Narrator
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button onClick={() => onGenerateSingleNarrator(idx)} disabled={generatingNarratorIndex === idx}
-                            className="text-slate-500 hover:text-orange-400 p-1 transition-colors">
-                            {generatingNarratorIndex === idx ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                      <div className="flex flex-wrap justify-between items-center gap-2 mb-1">
+                        <label htmlFor={`narrator-segment-${idx}`} className="flex items-center gap-2 text-xs font-bold text-slate-300 uppercase tracking-wider">
+                          <AlignLeft className="w-4 h-4" aria-hidden="true" /> Texto do narrador
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <button type="button" onClick={() => onGenerateSingleNarrator(idx)} disabled={generatingNarratorIndex === idx}
+                            aria-label={`Regenerar texto do segmento ${idx + 1}`}
+                            className="min-h-[40px] px-3 py-2 inline-flex items-center gap-1.5 rounded-lg border border-white/10 text-slate-200 hover:text-orange-300 hover:bg-white/5 text-xs font-bold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+                            {generatingNarratorIndex === idx ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Sparkles className="w-4 h-4" aria-hidden="true" />}
+                            {generatingNarratorIndex === idx ? 'Gerando…' : 'Regenerar texto'}
                           </button>
-                          <button onClick={() => onPreviewSegment(idx, segment.narratorText)} disabled={previewingSegmentAudio === idx}
-                            className="text-slate-500 hover:text-orange-400 p-1">
-                            {previewingSegmentAudio === idx ? <Loader2 className="w-3 h-3 animate-spin" /> : <Volume2 className="w-3 h-3" />}
+                          <button type="button" onClick={() => onPreviewSegment(idx, segment.narratorText)} disabled={previewingSegmentAudio === idx}
+                            aria-label={`Ouvir prévia do segmento ${idx + 1}`}
+                            className="min-h-[40px] px-3 py-2 inline-flex items-center gap-1.5 rounded-lg border border-white/10 text-slate-200 hover:text-orange-300 hover:bg-white/5 text-xs font-bold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+                            {previewingSegmentAudio === idx ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Volume2 className="w-4 h-4" aria-hidden="true" />}
+                            {previewingSegmentAudio === idx ? 'Tocando…' : 'Ouvir prévia'}
                           </button>
                         </div>
                       </div>
                       <textarea
-                        className="w-full h-32 bg-transparent text-slate-300 text-sm leading-relaxed border border-slate-800 rounded-lg p-3 resize-none focus:border-orange-500/50 outline-none"
+                        id={`narrator-segment-${idx}`}
+                        className="w-full h-32 bg-transparent text-slate-100 text-sm leading-relaxed border border-slate-700 rounded-lg p-3 resize-none focus:border-orange-500/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                         value={segment.narratorText}
                         onChange={e => onUpdateScriptSegment(idx, e.target.value)}
-                        placeholder="Narrator text goes here..."
+                        placeholder="Texto que o narrador vai falar neste segmento…"
                       />
                     </div>
                     {segment.soundEffects && segment.soundEffects.length > 0 && (
                       <div className="bg-slate-800/30 rounded-xl p-3 border border-white/5">
-                        <div className="flex items-center gap-2 text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">
-                          <Volume2 className="w-3 h-3" /> Sound Effects
+                        <div className="flex items-center gap-2 text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">
+                          <Volume2 className="w-4 h-4" aria-hidden="true" /> Efeitos sonoros
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {segment.soundEffects.map((sfx, sfxIdx) => (
-                            <span key={sfxIdx} className="text-[9px] bg-slate-800 text-slate-400 px-2 py-1 rounded-md border border-white/5">{sfx}</span>
+                            <span key={sfxIdx} className="text-xs bg-slate-800 text-slate-200 px-2 py-1 rounded-md border border-white/5">{sfx}</span>
                           ))}
                         </div>
                       </div>
@@ -187,7 +210,7 @@ export const ScriptTab: React.FC<ScriptTabProps> = ({
               </div>
             );
           })}
-          <div className="flex-shrink-0 w-8" />
+          <div className="flex-shrink-0 w-2 sm:w-8" aria-hidden="true" />
         </div>
       </div>
     </div>
@@ -205,54 +228,69 @@ export interface AudioTabProps {
   onStop: () => void;
   onOpenConfig: () => void;
   onNextTab: () => void;
+  onPreviewVoice: () => void;
+  isPreviewingVoice: boolean;
 }
 
 export const AudioTab: React.FC<AudioTabProps> = ({
   video, isPlaying, playbackTime, totalDurationState,
-  onPlay, onStop, onOpenConfig, onNextTab,
+  onPlay, onStop, onOpenConfig, onNextTab, onPreviewVoice, isPreviewingVoice,
 }) => {
+  const previewVoiceButton = (
+    <button type="button" onClick={onPreviewVoice} disabled={isPreviewingVoice}
+      aria-label="Ouvir prévia da voz selecionada"
+      className="min-h-[44px] px-6 py-3 border border-white/15 text-slate-100 rounded-xl font-bold hover:bg-white/5 disabled:opacity-50 transition-colors flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+      {isPreviewingVoice ? <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> : <Volume2 className="w-5 h-5" aria-hidden="true" />}
+      {isPreviewingVoice ? 'Tocando prévia…' : 'Ouvir prévia da voz'}
+    </button>
+  );
+
   if (!video.audioUrl) {
     return (
       <div className="py-20 border border-dashed border-white/10 rounded-3xl bg-white/5">
-        <EmptyState icon={Mic} title="Audio Missing"
-          description="Synthesize the AI narration based on your script."
-          actionLabel="Generate Audio" onClick={onOpenConfig} />
+        <EmptyState icon={Mic} title="Áudio ainda não gerado"
+          description="Gere a narração a partir do roteiro. Antes, ouça a prévia da voz para escolher a certa."
+          actionLabel="Gerar áudio" onClick={onOpenConfig} />
+        <div className="flex justify-center -mt-4">{previewVoiceButton}</div>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col items-center justify-center p-12 bg-gradient-to-br from-orange-900/10 via-[#0F1629] to-[#0F1629] border border-white/5 rounded-3xl shadow-2xl">
+    <div className="flex flex-col items-center justify-center p-6 sm:p-12 bg-gradient-to-br from-orange-900/10 via-[#0F1629] to-[#0F1629] border border-white/5 rounded-3xl shadow-2xl">
       <div className="w-24 h-24 bg-orange-500/20 rounded-full flex items-center justify-center mb-6 relative">
-        <div className="absolute inset-0 border-2 border-orange-500/30 rounded-full animate-ping opacity-20" />
-        <Mic className="w-10 h-10 text-orange-400" />
+        <div className="absolute inset-0 border-2 border-orange-500/30 rounded-full animate-ping opacity-20" aria-hidden="true" />
+        <Mic className="w-10 h-10 text-orange-400" aria-hidden="true" />
       </div>
-      <h3 className="text-3xl font-bold text-white mb-2">Audio Mastered</h3>
-      <p className="text-slate-400 mb-8">Voiceover track is ready.</p>
+      <h3 className="text-3xl font-bold text-white mb-2">Áudio pronto</h3>
+      <p className="text-slate-300 mb-8">A faixa de narração está gerada.</p>
       <div className="bg-black/30 backdrop-blur rounded-2xl p-6 w-full max-w-xl border border-white/10 flex items-center gap-6 mb-8">
-        <button onClick={isPlaying ? onStop : onPlay}
-          className="w-14 h-14 rounded-full bg-orange-600 hover:bg-orange-500 text-white flex items-center justify-center shadow-lg shadow-orange-600/30 transition-all hover:scale-105 active:scale-95">
-          {isPlaying ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-1" />}
+        <button type="button" onClick={isPlaying ? onStop : onPlay}
+          aria-label={isPlaying ? 'Parar reprodução do áudio' : 'Reproduzir áudio'}
+          className="min-h-[56px] min-w-[56px] w-14 h-14 rounded-full bg-orange-600 hover:bg-orange-500 text-white flex items-center justify-center shadow-lg shadow-orange-600/30 transition-all hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">
+          {isPlaying ? <Pause className="w-6 h-6 fill-current" aria-hidden="true" /> : <Play className="w-6 h-6 fill-current ml-1" aria-hidden="true" />}
         </button>
         <div className="flex-1 space-y-2">
-          <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div className="h-2 bg-slate-800 rounded-full overflow-hidden" role="progressbar" aria-label="Progresso da reprodução" aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={totalDurationState > 0 ? Math.round((playbackTime / totalDurationState) * 100) : 0}>
             <div className="h-full bg-orange-500 transition-all duration-100 ease-linear"
               style={{ width: `${totalDurationState > 0 ? (playbackTime / totalDurationState) * 100 : 0}%` }} />
           </div>
-          <div className="flex justify-between text-xs font-mono text-slate-500">
+          <div className="flex justify-between text-xs font-mono text-slate-300">
             <span>{formatTime(playbackTime)}</span>
             <span>{formatTime(totalDurationState)}</span>
           </div>
         </div>
       </div>
-      <div className="flex gap-4">
-        <button onClick={onNextTab}
-          className="px-8 py-3 bg-white text-black rounded-xl font-bold hover:bg-slate-200 transition-colors shadow-lg flex items-center gap-2">
-          Next: Visuals <ArrowRight className="w-4 h-4" />
+      <div className="flex flex-wrap justify-center gap-4">
+        <button type="button" onClick={onNextTab}
+          className="min-h-[44px] px-8 py-3 bg-white text-black rounded-xl font-bold hover:bg-slate-200 transition-colors shadow-lg flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+          Próximo: Visuais <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
-        <button onClick={onOpenConfig}
-          className="px-6 py-3 border border-white/10 text-slate-300 rounded-xl font-medium hover:bg-white/5 transition-colors">
-          Regenerate
+        {previewVoiceButton}
+        <button type="button" onClick={onOpenConfig}
+          className="min-h-[44px] px-6 py-3 border border-white/15 text-slate-100 rounded-xl font-bold hover:bg-white/5 transition-colors flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+          <RefreshCw className="w-4 h-4" aria-hidden="true" /> Regenerar áudio
         </button>
       </div>
     </div>
@@ -265,42 +303,71 @@ export interface VisualsTabProps {
   video: VideoType;
   isShort: boolean;
   isGeneratingVisuals: boolean;
+  generatingIndex: number | null;
   onGenerateAll: () => void;
+  onRegenerateAll: () => void;
+  onRegenerateSingle: (segmentIndex: number) => void;
   onOpenStudio: () => void;
 }
 
 export const VisualsTab: React.FC<VisualsTabProps> = ({
-  video, isShort, isGeneratingVisuals, onGenerateAll, onOpenStudio,
+  video, isShort, isGeneratingVisuals, generatingIndex,
+  onGenerateAll, onRegenerateAll, onRegenerateSingle, onOpenStudio,
 }) => {
   if (!video.visualScenes || video.visualScenes.length === 0) {
     return (
       <div className="py-20 border border-dashed border-white/10 rounded-3xl bg-white/5">
-        <EmptyState icon={ImageIcon} title="Visuals Missing"
-          description="Generate cinematic AI scenes for each segment."
-          actionLabel="Generate All Scenes" onClick={onGenerateAll} isLoading={isGeneratingVisuals} />
+        <EmptyState icon={ImageIcon} title="Visuais ainda não gerados"
+          description="Gere as cenas de cada segmento do roteiro."
+          actionLabel="Gerar todas as cenas" onClick={onGenerateAll} isLoading={isGeneratingVisuals} />
       </div>
     );
   }
 
+  const totalScenes = video.visualScenes.length;
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex justify-between items-end">
-        <h3 className="text-xl font-bold text-white">Storyboard</h3>
-        <button onClick={onOpenStudio}
-          className="px-6 py-3 bg-orange-600 hover:bg-orange-500 text-white font-bold rounded-xl flex items-center gap-2 active:scale-95">
-          <Play className="w-5 h-5" /> Open Studio
-        </button>
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div className="flex items-center gap-3">
+          <h3 className="text-xl font-bold text-white">Cenas</h3>
+          <span className="text-xs font-medium px-2 py-1 rounded bg-white/5 border border-white/10 text-slate-300">
+            {totalScenes} {totalScenes === 1 ? 'cena' : 'cenas'}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={onRegenerateAll} disabled={isGeneratingVisuals}
+            className="min-h-[44px] px-5 py-3 border border-white/15 text-slate-100 font-bold rounded-xl flex items-center gap-2 hover:bg-white/5 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+            <RefreshCw className="w-5 h-5" aria-hidden="true" /> Regenerar todas as cenas
+          </button>
+          <button type="button" onClick={onOpenStudio}
+            className="min-h-[44px] px-6 py-3 bg-orange-600 hover:bg-orange-500 text-white font-bold rounded-xl flex items-center gap-2 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">
+            <Play className="w-5 h-5" aria-hidden="true" /> Abrir Estúdio
+          </button>
+        </div>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4">
-        {video.visualScenes.map((scene, idx) => (
-          <div key={idx} className={`bg-slate-900 rounded-xl overflow-hidden border border-white/10 relative group hover:border-orange-500/50 transition-all ${isShort ? 'aspect-[9/16]' : 'aspect-square'}`}>
-            <img src={scene.imageUrl} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt="" />
-            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-3">
-              <p className="text-[10px] text-white line-clamp-2">{scene.prompt}</p>
+        {video.visualScenes.map((scene, idx) => {
+          const isRegenerating = generatingIndex === scene.segmentIndex;
+          return (
+            <div key={idx} className={`bg-slate-900 rounded-xl overflow-hidden border border-white/10 relative group hover:border-orange-500/50 transition-all ${isShort ? 'aspect-[9/16]' : 'aspect-square'}`}>
+              <img src={scene.imageUrl} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt={`Cena ${idx + 1} de ${totalScenes}, segmento ${scene.segmentIndex + 1}`} />
+              <div className="absolute top-2 left-2 bg-black/70 px-2 py-1 rounded text-xs text-white font-mono">
+                Cena {idx + 1} de {totalScenes}
+              </div>
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-3 pt-8 flex flex-col gap-2">
+                <p className="text-xs text-slate-100 leading-relaxed line-clamp-2">{scene.prompt}</p>
+                <button type="button" onClick={() => onRegenerateSingle(scene.segmentIndex)}
+                  disabled={isGeneratingVisuals || isRegenerating}
+                  aria-label={`Regenerar cenas do segmento ${scene.segmentIndex + 1} (cena ${idx + 1})`}
+                  className="min-h-[44px] w-full px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 backdrop-blur text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">
+                  {isRegenerating ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="w-4 h-4" aria-hidden="true" />}
+                  {isRegenerating ? 'Gerando…' : `Regenerar segmento ${scene.segmentIndex + 1}`}
+                </button>
+              </div>
             </div>
-            <div className="absolute top-2 left-2 bg-black/60 px-2 py-0.5 rounded text-[10px] text-white font-mono">#{idx + 1}</div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -325,19 +392,23 @@ export interface StudioTabProps {
   onPlay: () => void;
   onStop: () => void;
   onToggleMusic: () => void;
+  onMusicVolumeChange: (volume: number) => void;
   onGenerateMusic: () => void;
 }
 
 export const StudioTab: React.FC<StudioTabProps> = ({
   video, isShort, isSquare, playerClass, isPlaying,
-  playbackTime, totalDurationState, isMusicEnabled, isGeneratingMusic,
+  playbackTime, totalDurationState, isMusicEnabled, musicVolume, isGeneratingMusic,
   currentSegmentIndex, lastValidImage, studioCanvasRef,
-  onPlay, onStop, onToggleMusic, onGenerateMusic,
-}) => (
+  onPlay, onStop, onToggleMusic, onMusicVolumeChange, onGenerateMusic,
+}) => {
+  const totalSegments = video.script?.segments?.length || 0;
+  const totalScenes = video.visualScenes?.length || 0;
+  return (
   <div className="flex flex-col items-center">
     <div className={`${playerClass} bg-black relative rounded-t-2xl border-t border-x border-slate-700 shadow-2xl overflow-hidden group`}>
       <div className="absolute inset-0 flex items-center justify-center bg-black overflow-hidden isolate">
-        <div className="absolute inset-0 pointer-events-none bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-20 z-20 mix-blend-overlay" />
+        <div className="absolute inset-0 pointer-events-none bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-20 z-20 mix-blend-overlay" aria-hidden="true" />
         {lastValidImage && (
           <div className="absolute inset-0 z-10 bg-black">
             <img src={lastValidImage} className="w-full h-full object-cover blur-sm opacity-50 scale-105" alt="" />
@@ -348,36 +419,66 @@ export const StudioTab: React.FC<StudioTabProps> = ({
           width={isShort || isSquare ? 1080 : 1920}
           height={isShort ? 1920 : 1080}
           className="w-full h-full object-contain z-10"
+          aria-label="Prévia do vídeo no Estúdio"
         />
       </div>
-      <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-40 bg-black/20">
-        <button onClick={isPlaying ? onStop : onPlay}
-          className="w-20 h-20 bg-white/10 backdrop-blur-md rounded-full flex items-center justify-center hover:bg-white/20 transition-all">
-          {isPlaying ? <Pause className="w-8 h-8 fill-white text-white" /> : <Play className="w-8 h-8 fill-white text-white ml-1" />}
+      <div className="absolute inset-0 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity z-40 bg-black/20">
+        <button type="button" onClick={isPlaying ? onStop : onPlay}
+          aria-label={isPlaying ? 'Parar prévia do vídeo' : 'Reproduzir prévia do vídeo'}
+          className="min-h-[80px] min-w-[80px] w-20 h-20 bg-white/10 backdrop-blur-md rounded-full flex items-center justify-center hover:bg-white/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">
+          {isPlaying ? <Pause className="w-8 h-8 fill-white text-white" aria-hidden="true" /> : <Play className="w-8 h-8 fill-white text-white ml-1" aria-hidden="true" />}
         </button>
       </div>
     </div>
-    <div className="w-full max-w-5xl bg-[#0B1121] border border-slate-700 rounded-b-2xl p-4 flex items-center justify-between shadow-xl">
-      <div className="flex items-center gap-4 text-slate-400">
+    <div className="w-full max-w-5xl bg-[#0B1121] border border-slate-700 rounded-b-2xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-xl">
+      <div className="flex flex-wrap items-center gap-4 text-slate-300">
         <div className="flex items-center gap-2 font-mono text-sm">
           <span className="text-white">{formatTime(playbackTime)}</span>
-          <span className="opacity-50">/</span>
+          <span className="opacity-70">/</span>
           <span>{formatTime(totalDurationState)}</span>
         </div>
+        {totalSegments > 0 && (
+          <span className="text-xs font-medium px-2 py-1 rounded bg-white/5 border border-white/10">
+            Segmento {Math.min(currentSegmentIndex + 1, totalSegments)} de {totalSegments}
+            {totalScenes > 0 ? ` • ${totalScenes} ${totalScenes === 1 ? 'cena' : 'cenas'}` : ''}
+          </span>
+        )}
       </div>
-      <div className="flex items-center gap-4">
-        <button onClick={onToggleMusic}
-          className={`p-2 rounded-lg transition-colors ${isMusicEnabled ? 'text-orange-400 bg-orange-500/10' : 'text-slate-600'}`}>
-          {isMusicEnabled ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={onToggleMusic}
+          aria-label={isMusicEnabled ? 'Desligar música de fundo' : 'Ligar música de fundo'}
+          aria-pressed={isMusicEnabled}
+          className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${isMusicEnabled ? 'text-orange-300 bg-orange-500/10' : 'text-slate-400 hover:bg-white/5'}`}>
+          {isMusicEnabled ? <Volume2 className="w-5 h-5" aria-hidden="true" /> : <VolumeX className="w-5 h-5" aria-hidden="true" />}
         </button>
-        <button onClick={onGenerateMusic}
-          className="text-xs font-bold text-slate-400 hover:text-white flex items-center gap-2 px-3 py-1.5 rounded-lg hover:bg-white/5 border border-transparent hover:border-white/10 transition-all">
-          {isGeneratingMusic ? <Loader2 className="w-3 h-3 animate-spin" /> : <Music className="w-3 h-3" />} Ambience
+        <div className="flex items-center gap-2">
+          <label htmlFor="studio-music-volume" className="text-xs font-bold text-slate-300 whitespace-nowrap">
+            Volume da música
+          </label>
+          <input
+            id="studio-music-volume"
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={musicVolume}
+            onChange={e => onMusicVolumeChange(Number(e.target.value))}
+            aria-valuetext={`${Math.round(musicVolume * 100)}%`}
+            className="w-24 sm:w-36 min-h-[44px] accent-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded"
+          />
+          <span className="text-xs font-mono text-slate-300 w-10">{Math.round(musicVolume * 100)}%</span>
+        </div>
+        <button type="button" onClick={onGenerateMusic} disabled={isGeneratingMusic}
+          aria-label={video.backgroundMusicUrl ? 'Regenerar ambiência musical' : 'Gerar ambiência musical'}
+          className="min-h-[44px] text-sm font-bold text-slate-200 hover:text-white flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-white/5 border border-white/10 transition-all disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+          {isGeneratingMusic ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Music className="w-4 h-4" aria-hidden="true" />}
+          {isGeneratingMusic ? 'Gerando ambiência…' : video.backgroundMusicUrl ? 'Regenerar ambiência' : 'Gerar ambiência'}
         </button>
       </div>
     </div>
   </div>
-);
+  );
+};
 
 // ── PublishTab ────────────────────────────────────────────────────────────────
 

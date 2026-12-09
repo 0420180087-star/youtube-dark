@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { useProjects } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
 import { ProjectStatus, VisualScene, VisualEffect } from '../types';
@@ -21,18 +21,20 @@ import {
 } from './ProjectEditorTabs';
 import { 
   FileText, Mic, Image as ImageIcon, Upload, Loader2, Play, CheckCircle, 
-  Youtube, Film, ChevronRight, Wand2, RefreshCw, ArrowLeft, 
+  Youtube, Film, ChevronRight, Wand2, ArrowLeft,
   Music, Download, Type, Volume2, VolumeX, Sliders, Activity, 
-  LayoutTemplate, Sparkles, Clock, AlignLeft, Eye, Pause, RotateCcw, X, Settings, ArrowRight, Zap, Calendar, FileVideo, Video, Maximize2, Hash, Tag, ExternalLink, Copy, AlertTriangle, AlertCircle, HelpCircle, Shield, Globe, Check
+  LayoutTemplate, Sparkles, Clock, AlignLeft, Eye, Pause, RotateCcw, X, Settings, ArrowRight, Zap, Calendar, FileVideo, Video, Maximize2, Hash, Tag, ExternalLink, Copy, AlertTriangle, AlertCircle, HelpCircle, Shield, Globe
 } from 'lucide-react';
 
 const steps = [
-  { id: 'script', label: 'Script', icon: FileText, desc: 'Narrative' },
-  { id: 'audio', label: 'Voice', icon: Mic, desc: 'Synthesis' },
-  { id: 'video', label: 'Visuals', icon: ImageIcon, desc: 'Imagery' },
-  { id: 'studio', label: 'Studio', icon: Film, desc: 'Preview' },
-  { id: 'publish', label: 'Publish', icon: Upload, desc: 'Upload' },
+  { id: 'script', label: 'Roteiro', icon: FileText, desc: 'Narrativa' },
+  { id: 'audio', label: 'Voz', icon: Mic, desc: 'Narração' },
+  { id: 'video', label: 'Visuais', icon: ImageIcon, desc: 'Cenas' },
+  { id: 'studio', label: 'Estúdio', icon: Film, desc: 'Prévia' },
+  { id: 'publish', label: 'Publicar', icon: Upload, desc: 'Envio' },
 ];
+
+const EDITOR_TABS = steps.map(step => step.id);
 
 const YOUTUBE_CATEGORIES = [
     { id: '24', name: 'Entertainment' },
@@ -119,7 +121,7 @@ const EmptyState: React.FC<{ icon: React.ElementType; title: string; description
             <p className="text-slate-400 max-w-md mb-8 leading-relaxed text-base">{description}</p>
             <button onClick={onClick} disabled={isLoading} className="bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white px-8 py-4 rounded-xl font-bold shadow-[0_0_20px_rgba(249,115,22,0.3)] transition-all hover:scale-105 flex items-center gap-2 active:scale-95">
                 {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Wand2 className="w-5 h-5" />}
-                {isLoading ? 'Processing...' : actionLabel}
+                {isLoading ? 'Processando…' : actionLabel}
             </button>
         </div>
     );
@@ -127,22 +129,52 @@ const EmptyState: React.FC<{ icon: React.ElementType; title: string; description
 
 export const ProjectEditor: React.FC = () => {
   const { projectId, videoId } = useParams<{ projectId: string; videoId: string }>();
-  const { getProject, getVideo, updateVideo, updateProject } = useProjects();
+  const { getProject, getVideo, updateVideo, updateProject, isLoading: isLoadingProjects } = useProjects();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { googleClientId, accessToken, refreshYouTubeToken } = useAuth();
   
   const project = getProject(projectId || '');
   const video = getVideo(projectId || '', videoId || '');
   
-  const [activeTab, setActiveTab] = useState(() => {
+  const tabFromUrl = searchParams.get('tab');
+  const [activeTab, setActiveTabState] = useState(() => {
+    if (tabFromUrl && EDITOR_TABS.includes(tabFromUrl)) return tabFromUrl;
     if (!video) return 'script';
-    if (video.visualScenes && video.visualScenes.length > 0) return 'studio'; 
+    if (video.visualScenes && video.visualScenes.length > 0) return 'studio';
     if (video.status === ProjectStatus.AUDIO_GENERATED) return 'video';
     if (video.status === ProjectStatus.SCRIPTING) return 'audio';
     return 'script';
   });
+  // A aba vive na URL (?tab=): refresh e voltar/avançar preservam o contexto.
+  const setActiveTab = (tab: string) => {
+    setActiveTabState(tab);
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', tab);
+      return next;
+    });
+  };
+  useEffect(() => {
+    if (tabFromUrl && EDITOR_TABS.includes(tabFromUrl)) {
+      setActiveTabState(current => (current === tabFromUrl ? current : tabFromUrl));
+    } else {
+      setSearchParams(prev => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', activeTab);
+        return next;
+      }, { replace: true });
+    }
+    // Só reage à URL (voltar/avançar/refresh); cliques passam por setActiveTab.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabFromUrl]);
   
   // State
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+  // Feedback inline fora do fluxo de publicar/agendar (substitui alert()).
+  const [editorNotice, setEditorNotice] = useState<{ kind: 'error' | 'success'; message: string; retry?: () => void } | null>(null);
+  // Confirmação de regeneração, só quando há conteúdo a perder.
+  const [pendingConfirm, setPendingConfirm] = useState<{ title: string; message: string; confirmLabel: string; onConfirm: () => void } | null>(null);
+  const [visualsProgress, setVisualsProgress] = useState<{ done: number; total: number } | null>(null);
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [scriptTone, setScriptTone] = useState(project?.defaultTone || 'Suspenseful and Dark');
   const [scriptContext, setScriptContext] = useState(video?.specificContext || '');
@@ -202,6 +234,24 @@ export const ProjectEditor: React.FC = () => {
   const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
 
   // ... (Effects) ...
+  useEffect(() => {
+    if (editorNotice?.kind !== 'success') return;
+    const timer = setTimeout(() => setEditorNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [editorNotice]);
+
+  useEffect(() => {
+    if (!pendingConfirm && !isConfigModalOpen && !showThumbnailTroubleshooting) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (pendingConfirm) setPendingConfirm(null);
+      else if (isConfigModalOpen) setIsConfigModalOpen(false);
+      else setShowThumbnailTroubleshooting(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingConfirm, isConfigModalOpen, showThumbnailTroubleshooting]);
+
   useEffect(() => {
     if (bgMusicGainNodeRef.current && audioContextRef.current) {
         bgMusicGainNodeRef.current.gain.setTargetAtTime(isMusicEnabled ? musicVolume : 0, audioContextRef.current.currentTime, 0.1);
@@ -327,9 +377,10 @@ export const ProjectEditor: React.FC = () => {
         libraryContext,
         visualPacing: project!.visualPacing
       }); 
-      updateVideo(project!.id, video!.id, { script, status: ProjectStatus.SCRIPTING }); 
-    } catch (e:any) { 
-      alert(e.message); 
+      updateVideo(project!.id, video!.id, { script, status: ProjectStatus.SCRIPTING });
+      setEditorNotice({ kind: 'success', message: 'Roteiro gerado. Revise os segmentos abaixo.' });
+    } catch (e:any) {
+      setEditorNotice({ kind: 'error', message: `Não foi possível gerar o roteiro: ${e.message}`, retry: () => void handleGenerateScript() });
     } finally { 
       setIsGeneratingScript(false); 
     } 
@@ -349,8 +400,9 @@ export const ProjectEditor: React.FC = () => {
         project!.language
       );
       handleUpdateScriptSegment(index, text);
+      setEditorNotice({ kind: 'success', message: `Texto do segmento ${index + 1} regenerado.` });
     } catch (e: any) {
-      alert(e.message);
+      setEditorNotice({ kind: 'error', message: `Não foi possível regenerar o texto do segmento ${index + 1}: ${e.message}`, retry: () => void handleGenerateSingleNarrator(index) });
     } finally {
       setGeneratingNarratorIndex(null);
     }
@@ -369,15 +421,16 @@ export const ProjectEditor: React.FC = () => {
       updateVideo(project!.id, video.id, {
         script: { ...video.script, segments: updatedSegments }
       });
+      setEditorNotice({ kind: 'success', message: 'Narração faltante preenchida nos segmentos vazios.' });
     } catch (e: any) {
-      alert(e.message);
+      setEditorNotice({ kind: 'error', message: `Não foi possível preencher a narração: ${e.message}`, retry: () => void handleAutoFillNarrator() });
     } finally {
       setIsAutoFillingNarrator(false);
     }
   };
 
-  const handlePreviewVoice = async () => { if(isPreviewingVoice) return; setIsPreviewingVoice(true); try { const b = await generateVoiceover("Esta é uma prévia da voz, com ritmo natural e uma pausa antes da ideia principal.", selectedVoice, scriptTone, undefined, project?.language || 'Portuguese (BR)'); const ctx = new AudioContext({sampleRate:24000}); const ab = await decodeAudioData(b,ctx); const s = ctx.createBufferSource(); s.buffer=ab; s.connect(ctx.destination); s.start(0); s.onended=()=>{setIsPreviewingVoice(false); ctx.close();}; } catch(e){setIsPreviewingVoice(false);} };
-  const handlePreviewSegment = async (idx:number, txt:string) => { if(previewingSegmentAudio!==null) return; setPreviewingSegmentAudio(idx); try { const b = await generateVoiceover(txt, selectedVoice, scriptTone, undefined, project?.language || 'Portuguese (BR)'); const ctx = new AudioContext({sampleRate:24000}); const ab = await decodeAudioData(b,ctx); const s = ctx.createBufferSource(); s.buffer=ab; s.connect(ctx.destination); s.start(0); s.onended=()=>{setPreviewingSegmentAudio(null); ctx.close();}; } catch(e){setPreviewingSegmentAudio(null);} };
+  const handlePreviewVoice = async () => { if(isPreviewingVoice) return; setIsPreviewingVoice(true); try { const b = await generateVoiceover("Esta é uma prévia da voz, com ritmo natural e uma pausa antes da ideia principal.", selectedVoice, scriptTone, undefined, project?.language || 'Portuguese (BR)'); const ctx = new AudioContext({sampleRate:24000}); const ab = await decodeAudioData(b,ctx); const s = ctx.createBufferSource(); s.buffer=ab; s.connect(ctx.destination); s.start(0); s.onended=()=>{setIsPreviewingVoice(false); ctx.close();}; } catch(e:any){setIsPreviewingVoice(false); setEditorNotice({ kind: 'error', message: `Não foi possível tocar a prévia da voz: ${e?.message || 'erro desconhecido'}`, retry: () => void handlePreviewVoice() });} };
+  const handlePreviewSegment = async (idx:number, txt:string) => { if(previewingSegmentAudio!==null) return; setPreviewingSegmentAudio(idx); try { const b = await generateVoiceover(txt, selectedVoice, scriptTone, undefined, project?.language || 'Portuguese (BR)'); const ctx = new AudioContext({sampleRate:24000}); const ab = await decodeAudioData(b,ctx); const s = ctx.createBufferSource(); s.buffer=ab; s.connect(ctx.destination); s.start(0); s.onended=()=>{setPreviewingSegmentAudio(null); ctx.close();}; } catch(e:any){setPreviewingSegmentAudio(null); setEditorNotice({ kind: 'error', message: `Não foi possível tocar a prévia do segmento ${idx + 1}: ${e?.message || 'erro desconhecido'}`, retry: () => void handlePreviewSegment(idx, txt) });} };
   const handleGenerateAudio = async () => {
       // Cancel any previous in-flight audio generation
       audioGenAbortRef.current?.abort();
@@ -413,7 +466,7 @@ export const ProjectEditor: React.FC = () => {
                   b.push(silenceBuf); // already zeroed = silence
               }
           }
-          if (abort.signal.aborted) return;
+          if (abort.signal.aborted) { setEditorNotice({ kind: 'success', message: 'Geração de áudio cancelada. Nada foi substituído.' }); return; }
           const merged = mergeAudioBuffers(b, ctx);
           const speed = normalizeNarrationSpeed(project?.narrationSpeed);
           const fb = speed > 1.005 ? changeAudioSpeed(merged, ctx, speed) : merged;
@@ -425,9 +478,14 @@ export const ProjectEditor: React.FC = () => {
               segmentTimestamps: ts,
               segmentAudioDurations: finalSpokenDurations,
           });
+          setEditorNotice({ kind: 'success', message: 'Áudio gerado. Agora gere ou revise os visuais.' });
           setActiveTab('video');
       } catch (e: any) {
-          alert(e.message);
+          if (abort.signal.aborted) {
+              setEditorNotice({ kind: 'success', message: 'Geração de áudio cancelada. Nada foi substituído.' });
+          } else {
+              setEditorNotice({ kind: 'error', message: `Não foi possível gerar o áudio: ${e.message}`, retry: () => void handleGenerateAudio() });
+          }
       } finally {
           setIsGeneratingAudio(false);
           setGeneratingAudioIndex(null);
@@ -439,9 +497,11 @@ export const ProjectEditor: React.FC = () => {
       try { 
           const audioPreset = getAudioStylePreset(project?.audioStyle);
           const m = await generateDarkAmbience(audioPreset?.musicTone || video?.script?.ambientMusicDescription || scriptTone); 
-          updateVideo(project!.id, video!.id, { backgroundMusicUrl: m }); 
-      } catch(e){
+          updateVideo(project!.id, video!.id, { backgroundMusicUrl: m });
+          setEditorNotice({ kind: 'success', message: 'Ambiência musical gerada. Ajuste o volume no Estúdio.' });
+      } catch(e:any){
           console.error(e);
+          setEditorNotice({ kind: 'error', message: `Não foi possível gerar a ambiência: ${e?.message || 'erro desconhecido'}`, retry: () => void handleGenerateMusic() });
       } finally { 
           setIsGeneratingMusic(false); 
       } 
@@ -454,6 +514,7 @@ export const ProjectEditor: React.FC = () => {
       visualsGenAbortRef.current = abort;
 
       setIsGeneratingVisuals(true);
+      setVisualsProgress(null);
       const priorScenes = (video!.visualScenes && !force) ? video!.visualScenes : [];
 
       if (force) {
@@ -503,6 +564,7 @@ export const ProjectEditor: React.FC = () => {
                       setCurrentSegmentIndex(scene.segmentIndex);
                   }
                   setLastValidImage(scene.imageUrl);
+                  setVisualsProgress({ done: doneCount, total });
                   liveScenes.push(scene);
                   liveScenes.sort((a, b) => a.startTime - b.startTime);
                   updateVideo(project!.id, video!.id, {
@@ -512,8 +574,19 @@ export const ProjectEditor: React.FC = () => {
               },
           });
 
+          if (abort.signal.aborted) {
+              setEditorNotice({ kind: 'success', message: 'Geração de visuais cancelada. As cenas já prontas foram mantidas.' });
+              return;
+          }
+          setEditorNotice({ kind: 'success', message: 'Visuais gerados. Confira a prévia no Estúdio.' });
           setActiveTab('studio');
-      } catch (e: any) { alert(e.message); } finally { setIsGeneratingVisuals(false); setGeneratingIndex(null); } 
+      } catch (e: any) {
+          if (abort.signal.aborted) {
+              setEditorNotice({ kind: 'success', message: 'Geração de visuais cancelada. As cenas já prontas foram mantidas.' });
+          } else {
+              setEditorNotice({ kind: 'error', message: `Não foi possível gerar os visuais: ${e.message}`, retry: () => void handleGenerateAllVisuals(force) });
+          }
+      } finally { setIsGeneratingVisuals(false); setGeneratingIndex(null); setVisualsProgress(null); }
   };
 
   const fileFromRenderedBlob = (blob: Blob, title: string) => {
@@ -874,6 +947,7 @@ export const ProjectEditor: React.FC = () => {
       } catch (e: any) {
           console.error("Playback failed", e);
           setIsPlaying(false);
+          setEditorNotice({ kind: 'error', message: `Não foi possível reproduzir a prévia: ${e?.message || 'erro desconhecido'}`, retry: () => void playAudio() });
       }
   };
 
@@ -927,9 +1001,10 @@ export const ProjectEditor: React.FC = () => {
 
           newScenes = [...newScenes, ...resolvedScenes].sort((a, b) => a.startTime - b.startTime);
           updateVideo(project!.id, video!.id, { visualScenes: newScenes });
+          setEditorNotice({ kind: 'success', message: `Cenas do segmento ${idx + 1} regeneradas.` });
       } catch (e: any) {
           console.error(e);
-          alert("Failed to generate visuals: " + e.message);
+          setEditorNotice({ kind: 'error', message: `Não foi possível regenerar as cenas do segmento ${idx + 1}: ${e.message}`, retry: () => void handleGenerateSingleVisual(idx) });
       } finally {
           setGeneratingIndex(null);
       }
@@ -937,7 +1012,7 @@ export const ProjectEditor: React.FC = () => {
 
   const handleGenerateThumbnail = async () => {
       if (!video?.script?.segments?.length) {
-          alert("Gere o roteiro primeiro para dar contexto à thumbnail.");
+          setThumbnailError("Gere o roteiro primeiro para dar contexto à thumbnail.");
           return;
       }
       setIsGeneratingThumbnail(true);
@@ -958,7 +1033,7 @@ export const ProjectEditor: React.FC = () => {
                   scriptSummary,
               });
               updateVideo(project!.id, video!.id, { thumbnailUrl: geminiThumb });
-              alert("✅ Thumbnail clickbait gerada com sucesso!");
+              setEditorNotice({ kind: 'success', message: 'Thumbnail gerada com sucesso.' });
               return;
           } catch (geminiErr: unknown) {
               const reason = thumbnailErrorReason(geminiErr);
@@ -1237,7 +1312,7 @@ export const ProjectEditor: React.FC = () => {
 
           const finalUrl = canvas.toDataURL('image/jpeg', 0.92);
           updateVideo(project!.id, video!.id, { thumbnailUrl: finalUrl });
-          alert("✅ Thumbnail clickbait gerada com sucesso!");
+          setEditorNotice({ kind: 'success', message: 'Thumbnail gerada com sucesso.' });
 
       } catch (e: any) {
           console.error("Thumbnail generation error", e);
@@ -1251,7 +1326,7 @@ export const ProjectEditor: React.FC = () => {
   
   const handleGenerateMetadata = async () => { 
       if (!video?.script?.segments?.length) {
-          alert("Please generate the script first to provide context for the metadata.");
+          setEditorNotice({ kind: 'error', message: 'Gere o roteiro primeiro para dar contexto aos metadados (SEO).' });
           return;
       }
       setIsGeneratingMetadata(true); 
@@ -1260,13 +1335,117 @@ export const ProjectEditor: React.FC = () => {
           const promptContext = scriptContext ? `Specific Details: ${scriptContext}. ` : '';
           const metadata = await generateVideoMetadata(video!.title, promptContext + summary, scriptTone, project!.language, video!.script?.segments || [], video!.script, project!.channelTheme, video!.format); 
           updateVideo(project!.id, video!.id, { videoMetadata: metadata });
-          alert("SEO Metadata generated successfully!");
-      } catch (e: any) { 
-          console.error("Metadata generation error", e); 
-          alert("Failed to generate metadata: " + (e.message || "Unknown error"));
+          const overLimit = [
+              metadata.youtubeTitle.length > 100 ? `título com ${metadata.youtubeTitle.length}/100 caracteres` : null,
+              metadata.youtubeDescription.length > 5000 ? `descrição com ${metadata.youtubeDescription.length}/5000 caracteres` : null,
+          ].filter(Boolean).join(' e ');
+          setEditorNotice({ kind: 'success', message: overLimit
+              ? `SEO gerado, mas acima do limite (${overLimit}). Encurte na edição de metadados para não ser cortado.`
+              : 'Metadados (SEO) gerados. Revise título, descrição e tags.' });
+      } catch (e: any) {
+          console.error("Metadata generation error", e);
+          setEditorNotice({ kind: 'error', message: `Não foi possível gerar os metadados (SEO): ${e.message || 'erro desconhecido'}`, retry: () => void handleGenerateMetadata() });
       } finally { 
           setIsGeneratingMetadata(false); 
       } 
+  };
+
+  // ── Confirmação só quando há conteúdo a perder ──────────────────────────
+  // Publicar/agendar NÃO passa por aqui: nenhum wrapper toca esse fluxo.
+  const requestGenerateScript = () => {
+      if (video?.script?.segments?.length) {
+          setPendingConfirm({
+              title: 'Regenerar o roteiro?',
+              message: 'O roteiro atual, incluindo edições manuais nos segmentos, será substituído pelo novo roteiro.',
+              confirmLabel: 'Sim, regenerar roteiro',
+              onConfirm: () => void handleGenerateScript(),
+          });
+      } else {
+          void handleGenerateScript();
+      }
+  };
+  const requestGenerateAudio = () => {
+      if (video?.audioUrl) {
+          setPendingConfirm({
+              title: 'Regenerar o áudio?',
+              message: 'A narração atual será substituída pela nova geração com a voz e o tom selecionados.',
+              confirmLabel: 'Sim, regenerar áudio',
+              onConfirm: () => void handleGenerateAudio(),
+          });
+      } else {
+          void handleGenerateAudio();
+      }
+  };
+  const requestGenerateAllVisuals = (force: boolean = false) => {
+      if (force && video?.visualScenes?.length) {
+          setPendingConfirm({
+              title: 'Regenerar todas as cenas?',
+              message: `As ${video.visualScenes.length} cenas atuais serão apagadas e geradas de novo. Isso pode levar vários minutos.`,
+              confirmLabel: 'Sim, regenerar todas',
+              onConfirm: () => void handleGenerateAllVisuals(true),
+          });
+      } else {
+          void handleGenerateAllVisuals(force);
+      }
+  };
+  const requestGenerateSingleVisual = (idx: number) => {
+      const existing = video?.visualScenes?.filter(scene => scene.segmentIndex === idx).length || 0;
+      if (existing > 0) {
+          setPendingConfirm({
+              title: `Regenerar as cenas do segmento ${idx + 1}?`,
+              message: existing === 1
+                  ? 'A cena atual deste segmento será substituída por uma nova.'
+                  : `As ${existing} cenas atuais deste segmento serão substituídas por novas.`,
+              confirmLabel: 'Sim, regenerar cenas',
+              onConfirm: () => void handleGenerateSingleVisual(idx),
+          });
+      } else {
+          void handleGenerateSingleVisual(idx);
+      }
+  };
+  const requestGenerateSingleNarrator = (idx: number) => {
+      if (video?.script?.segments?.[idx]?.narratorText?.trim()) {
+          setPendingConfirm({
+              title: `Regenerar o texto do segmento ${idx + 1}?`,
+              message: 'O texto atual do narrador neste segmento, incluindo edições manuais, será substituído.',
+              confirmLabel: 'Sim, regenerar texto',
+              onConfirm: () => void handleGenerateSingleNarrator(idx),
+          });
+      } else {
+          void handleGenerateSingleNarrator(idx);
+      }
+  };
+  const requestGenerateThumbnail = () => {
+      if (video?.thumbnailUrl) {
+          setPendingConfirm({
+              title: 'Regenerar a thumbnail?',
+              message: 'A thumbnail atual será substituída pela nova geração.',
+              confirmLabel: 'Sim, regenerar thumbnail',
+              onConfirm: () => void handleGenerateThumbnail(),
+          });
+      } else {
+          void handleGenerateThumbnail();
+      }
+  };
+  const requestGenerateMetadata = () => {
+      if (video?.videoMetadata) {
+          setPendingConfirm({
+              title: 'Regenerar os metadados (SEO)?',
+              message: 'Título, descrição, tags e demais metadados atuais, incluindo edições manuais, serão substituídos.',
+              confirmLabel: 'Sim, regenerar SEO',
+              onConfirm: () => void handleGenerateMetadata(),
+          });
+      } else {
+          void handleGenerateMetadata();
+      }
+  };
+  const cancelAudioGeneration = () => {
+      audioGenAbortRef.current?.abort();
+      cancelGeminiSession(audioSessionId.current);
+  };
+  const cancelVisualsGeneration = () => {
+      visualsGenAbortRef.current?.abort();
+      cancelGeminiSession(visualsSessionId.current);
   };
 
   const captionCues = useMemo(() => {
@@ -1277,10 +1456,42 @@ export const ProjectEditor: React.FC = () => {
     const total = Math.max(estimated, measured + Math.max(0, video.script.segments.length - 1) * 0.4, lastStart + (Number(video.script.segments[video.script.segments.length - 1]?.estimatedDuration) || 0));
     return getVideoCaptionCues(video.script.segments, video.segmentTimestamps, video.segmentAudioDurations, total);
   }, [video?.script, video?.audioUrl, video?.segmentTimestamps, video?.segmentAudioDurations]);
-  if (!project || !video) return <div className="p-8 text-center text-slate-500">Project or Video not found</div>;
+  if (isLoadingProjects && (!project || !video)) {
+    return (
+      <div className="p-12 flex flex-col items-center justify-center gap-4 text-center" role="status" aria-live="polite">
+        <Loader2 className="w-8 h-8 text-orange-400 animate-spin" aria-hidden="true" />
+        <p className="text-slate-300 text-base">Carregando o editor…</p>
+      </div>
+    );
+  }
+  if (!project || !video) {
+    return (
+      <div className="p-12 flex flex-col items-center justify-center gap-4 text-center">
+        <p className="text-slate-300 text-base">Projeto ou vídeo não encontrado.</p>
+        <Link to={project ? `/project/${project.id}` : '/projects'} className="min-h-[44px] inline-flex items-center px-5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+          Voltar
+        </Link>
+      </div>
+    );
+  }
   const activeScene = video.visualScenes?.[currentSceneIndex];
   const isProcessing = isGeneratingScript || isGeneratingAudio || isGeneratingVisuals || isRenderingVideo || isUploading;
-  const processingLabel = isGeneratingScript ? 'Thinking...' : isGeneratingAudio ? `Synthesizing...` : isGeneratingVisuals ? `Dreaming...` : isRenderingVideo ? `${renderStatus} (${renderProgress}%)` : isUploading ? `Uploading ${uploadProgress}%` : 'Processing';
+  const audioSegmentTotal = video.script?.segments?.length || 0;
+  const processingLabel = isGeneratingScript ? 'Gerando roteiro…' : isGeneratingAudio ? (generatingAudioIndex !== null && audioSegmentTotal > 0 ? `Gerando áudio: segmento ${generatingAudioIndex + 1} de ${audioSegmentTotal}` : 'Gerando áudio…') : isGeneratingVisuals ? (visualsProgress ? `Gerando visuais: cena ${visualsProgress.done} de ${visualsProgress.total}` : generatingIndex !== null && audioSegmentTotal > 0 ? `Gerando visuais: segmento ${generatingIndex + 1} de ${audioSegmentTotal}` : 'Gerando visuais…') : isRenderingVideo ? `${renderStatus} (${renderProgress}%)` : isUploading ? `Uploading ${uploadProgress}%` : 'Processando';
+  // Stepper honesto: concluído só com dado real, nunca pela posição da aba.
+  const stepCompleted: Record<string, boolean> = {
+    script: !!video.script?.segments?.length,
+    audio: !!video.audioUrl,
+    video: !!video.visualScenes?.length,
+    studio: !!video.audioUrl && !!video.visualScenes?.length,
+    publish: !!video.youtubeUrl,
+  };
+  let contiguousCompleted = 0;
+  for (const step of steps) {
+    if (!stepCompleted[step.id]) break;
+    contiguousCompleted += 1;
+  }
+  const stepperTrackPercent = contiguousCompleted === 0 ? 0 : ((contiguousCompleted - 1) / (steps.length - 1)) * 100;
 
   // DETERMINE PLAYER CLASS BASED ON FORMAT
   const isShort = video.format && video.format.includes('9:16');
@@ -1295,17 +1506,26 @@ export const ProjectEditor: React.FC = () => {
         {/* TOP HEADER */}
         <div className="flex flex-col gap-6">
             <div className="flex items-center gap-4">
-                <Link to={`/project/${project.id}`} className="p-3 bg-white/5 hover:bg-white/10 rounded-xl text-slate-400 hover:text-white transition-colors border border-white/5">
-                    <ArrowLeft className="w-5 h-5" />
+                <Link to={`/project/${project.id}`} aria-label={`Voltar para o projeto ${project.title}`} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-3 bg-white/5 hover:bg-white/10 rounded-xl text-slate-300 hover:text-white transition-colors border border-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+                    <ArrowLeft className="w-5 h-5" aria-hidden="true" />
                 </Link>
-                <div>
+                <div className="min-w-0">
+                    <nav aria-label="Você está aqui" className="mb-1">
+                        <ol className="flex flex-wrap items-center gap-1.5 text-sm text-slate-400">
+                            <li>
+                                <Link to={`/project/${project.id}`} className="hover:text-white underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded">{project.title}</Link>
+                            </li>
+                            <li aria-hidden="true"><ChevronRight className="w-4 h-4 text-slate-500" /></li>
+                            <li aria-current="page" className="text-slate-200 font-medium truncate max-w-[60vw]">{video.title}</li>
+                        </ol>
+                    </nav>
                     <h2 className="text-2xl font-bold text-white mb-1 tracking-tight">{video.title}</h2>
                     <div className="flex items-center gap-2 text-sm text-slate-400 font-medium">
                         <span>{project.channelTheme}</span>
                         <div className="w-1 h-1 bg-slate-600 rounded-full"></div>
                         <span className="text-orange-400">{video.targetDuration}</span>
                         <div className="w-1 h-1 bg-slate-600 rounded-full"></div>
-                        <span className="text-slate-500">{video.format || '16:9'}</span>
+                        <span className="text-slate-400">{video.format || '16:9'}</span>
                     </div>
                 </div>
             </div>
@@ -1324,20 +1544,22 @@ export const ProjectEditor: React.FC = () => {
                          {/* Active Progress Track */}
                          <div 
                             className="h-full bg-gradient-to-r from-orange-600 to-amber-500 rounded-full absolute top-0 left-0 transition-all duration-700 ease-out shadow-[0_0_12px_rgba(249,115,22,0.6)]"
-                            style={{ width: `${(steps.findIndex(s => s.id === activeTab) / (steps.length - 1)) * 100}%` }}
+                            style={{ width: `${stepperTrackPercent}%` }}
                          ></div>
                     </div>
 
-                    {steps.map((step, idx) => {
-                        const activeIndex = steps.findIndex(s => s.id === activeTab);
+                    {steps.map((step) => {
                         const isActive = activeTab === step.id;
-                        const isCompleted = idx < activeIndex;
-                        
+                        const isCompleted = !!stepCompleted[step.id];
+
                         return (
-                            <button 
-                                key={step.id} 
-                                onClick={() => setActiveTab(step.id as any)} 
-                                className="group relative flex flex-col items-center gap-3 focus:outline-none z-10"
+                            <button
+                                key={step.id}
+                                type="button"
+                                onClick={() => setActiveTab(step.id)}
+                                aria-current={isActive ? 'step' : undefined}
+                                aria-label={`${step.label}${isCompleted ? ' (concluído)' : ' (pendente)'}${isActive ? ' — etapa atual' : ''}`}
+                                className="group relative flex flex-col items-center gap-3 min-h-[44px] min-w-[44px] rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F1629] z-10"
                             >
                                 {/* Circle Container */}
                                 <div className={`
@@ -1347,7 +1569,7 @@ export const ProjectEditor: React.FC = () => {
                                         ? 'bg-[#0F1629] border-orange-500 text-orange-400 scale-110 shadow-[0_0_30px_rgba(249,115,22,0.4)]' 
                                         : isCompleted 
                                             ? 'bg-[#0F1629] border-green-500/50 text-green-400' 
-                                            : 'bg-[#0F1629] border-slate-800 text-slate-600 hover:border-slate-600 hover:text-slate-400'
+                                            : 'bg-[#0F1629] border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200'
                                     }
                                 `}>
                                     {isCompleted && !isActive ? (
@@ -1364,12 +1586,13 @@ export const ProjectEditor: React.FC = () => {
 
                                 {/* Label Area */}
                                 <div className={`flex flex-col items-center gap-0.5 transition-all duration-300 ${isActive ? '-translate-y-1' : ''}`}>
-                                    <span className={`text-[10px] md:text-xs font-bold uppercase tracking-widest transition-colors duration-300 ${isActive ? 'text-white' : isCompleted ? 'text-slate-400' : 'text-slate-600'}`}>
+                                    <span className={`text-xs font-bold uppercase tracking-widest transition-colors duration-300 ${isActive ? 'text-white' : isCompleted ? 'text-slate-300' : 'text-slate-400'}`}>
                                         {step.label}
                                     </span>
-                                    <span className={`text-[9px] font-medium hidden md:block transition-all duration-500 ${isActive ? 'text-orange-400 opacity-100 max-h-4' : 'opacity-0 max-h-0 overflow-hidden'}`}>
-                                        {step.desc}
+                                    <span className={`text-xs font-medium hidden md:block transition-all duration-500 ${isActive ? 'text-orange-300 opacity-100 max-h-5' : 'opacity-0 max-h-0 overflow-hidden'}`}>
+                                        {step.desc}{isCompleted ? ' · concluído' : ''}
                                     </span>
+                                    <span className="sr-only">{isCompleted ? 'Concluído' : 'Pendente'}</span>
                                 </div>
                             </button>
                         );
@@ -1377,6 +1600,70 @@ export const ProjectEditor: React.FC = () => {
                 </div>
             </div>
         </div>
+
+        {editorNotice && (
+            <div
+                role={editorNotice.kind === 'error' ? 'alert' : 'status'}
+                className={`flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 text-sm ${editorNotice.kind === 'error' ? 'bg-red-500/10 border-red-500/30 text-red-200' : 'bg-green-500/10 border-green-500/30 text-green-200'}`}
+            >
+                {editorNotice.kind === 'error'
+                    ? <AlertCircle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+                    : <CheckCircle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />}
+                <p className="flex-1 min-w-[200px] leading-relaxed">{editorNotice.message}</p>
+                {editorNotice.retry && (
+                    <button
+                        type="button"
+                        onClick={() => { const retry = editorNotice.retry; setEditorNotice(null); retry?.(); }}
+                        className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                    >
+                        Tentar de novo
+                    </button>
+                )}
+                <button
+                    type="button"
+                    onClick={() => setEditorNotice(null)}
+                    aria-label="Dispensar aviso"
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                >
+                    <X className="w-5 h-5" aria-hidden="true" />
+                </button>
+            </div>
+        )}
+
+        {(isGeneratingScript || isGeneratingAudio || isGeneratingVisuals) && (
+            <div className="rounded-2xl border border-white/10 bg-[#0F1629]/80 px-4 py-3" aria-live="polite">
+                <div className="flex flex-wrap items-center gap-3">
+                    <Loader2 className="w-5 h-5 text-orange-400 animate-spin flex-shrink-0" aria-hidden="true" />
+                    <p className="flex-1 min-w-[200px] text-sm text-slate-200">{processingLabel}</p>
+                    {(isGeneratingAudio || isGeneratingVisuals) && (
+                        <button
+                            type="button"
+                            onClick={isGeneratingAudio ? cancelAudioGeneration : cancelVisualsGeneration}
+                            className="min-h-[44px] px-4 py-2 rounded-xl border border-red-500/40 text-red-300 hover:bg-red-500/10 font-bold text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                        >
+                            Cancelar geração
+                        </button>
+                    )}
+                </div>
+                <div
+                    className="mt-3 h-2 rounded-full bg-slate-800 overflow-hidden"
+                    role="progressbar"
+                    aria-label={processingLabel}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={isGeneratingAudio && generatingAudioIndex !== null && audioSegmentTotal > 0
+                        ? Math.round(((generatingAudioIndex + 1) / audioSegmentTotal) * 100)
+                        : isGeneratingVisuals && visualsProgress && visualsProgress.total > 0
+                            ? Math.round((visualsProgress.done / visualsProgress.total) * 100)
+                            : undefined}
+                >
+                    <div
+                        className={`h-full bg-orange-500 rounded-full transition-all duration-500 ${isGeneratingScript ? 'w-1/3 animate-pulse' : ''}`}
+                        style={isGeneratingScript ? undefined : { width: `${isGeneratingAudio && generatingAudioIndex !== null && audioSegmentTotal > 0 ? ((generatingAudioIndex + 1) / audioSegmentTotal) * 100 : isGeneratingVisuals && visualsProgress && visualsProgress.total > 0 ? (visualsProgress.done / visualsProgress.total) * 100 : 8}%` }}
+                    />
+                </div>
+            </div>
+        )}
 
         {/* MAIN WORKSPACE — tab components */}
         {/* Each tab is a separate component in ProjectEditorTabs.tsx */}
@@ -1391,7 +1678,7 @@ export const ProjectEditor: React.FC = () => {
                     previewingSegmentAudio={previewingSegmentAudio}
                     onOpenConfig={() => setIsConfigModalOpen(true)}
                     onAutoFillNarrator={handleAutoFillNarrator}
-                    onGenerateSingleNarrator={handleGenerateSingleNarrator}
+                    onGenerateSingleNarrator={requestGenerateSingleNarrator}
                     onPreviewSegment={handlePreviewSegment}
                     onUpdateScriptSegment={handleUpdateScriptSegment}
                 />
@@ -1407,6 +1694,8 @@ export const ProjectEditor: React.FC = () => {
                     onStop={stopPlayback}
                     onOpenConfig={() => setIsConfigModalOpen(true)}
                     onNextTab={() => setActiveTab('video')}
+                    onPreviewVoice={handlePreviewVoice}
+                    isPreviewingVoice={isPreviewingVoice}
                 />
             )}
 
@@ -1415,7 +1704,10 @@ export const ProjectEditor: React.FC = () => {
                     video={video}
                     isShort={isShort}
                     isGeneratingVisuals={isGeneratingVisuals}
-                    onGenerateAll={handleGenerateAllVisuals}
+                    generatingIndex={generatingIndex}
+                    onGenerateAll={() => requestGenerateAllVisuals(false)}
+                    onRegenerateAll={() => requestGenerateAllVisuals(true)}
+                    onRegenerateSingle={requestGenerateSingleVisual}
                     onOpenStudio={() => setActiveTab('studio')}
                 />
             )}
@@ -1438,6 +1730,7 @@ export const ProjectEditor: React.FC = () => {
                     onPlay={playAudio}
                     onStop={stopPlayback}
                     onToggleMusic={() => setIsMusicEnabled(!isMusicEnabled)}
+                    onMusicVolumeChange={setMusicVolume}
                     onGenerateMusic={handleGenerateMusic}
                 />
             )}
@@ -1458,8 +1751,8 @@ export const ProjectEditor: React.FC = () => {
                     scheduledDate={scheduledDate}
                     onRenderAndDownload={() => handleRenderAndDownload(true)}
                     onRealUpload={handleRealUpload}
-                    onGenerateThumbnail={handleGenerateThumbnail}
-                    onGenerateMetadata={handleGenerateMetadata}
+                    onGenerateThumbnail={requestGenerateThumbnail}
+                    onGenerateMetadata={requestGenerateMetadata}
                     onScheduledDateChange={setScheduledDate}
                     onDismissUploadError={() => setUploadError(null)}
                     onDismissThumbnailError={() => setThumbnailError(null)}
@@ -1479,13 +1772,14 @@ export const ProjectEditor: React.FC = () => {
             <div className="bg-[#0B1121]/80 backdrop-blur-xl border border-white/10 rounded-full shadow-2xl px-6 py-2 flex items-center gap-4">
                  <div className="flex items-center gap-2 text-xs font-mono">
                      <div className={`w-2 h-2 rounded-full ${isProcessing ? 'bg-orange-500 animate-pulse' : 'bg-green-500'}`}></div>
-                     <span className={isProcessing ? 'text-orange-300' : 'text-slate-400'}>{isProcessing ? processingLabel : 'System Ready'}</span>
+                     <span aria-live="polite" className={isProcessing ? 'text-orange-300' : 'text-slate-300'}>{isProcessing ? processingLabel : 'Pronto'}</span>
                  </div>
-                 <div className="h-4 w-px bg-white/10"></div>
-                 <div className="flex items-center gap-2">
-                     {activeTab==='script' && <button onClick={()=>setIsConfigModalOpen(true)} className="p-1.5 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors"><Settings className="w-4 h-4"/></button>}
-                     {activeTab==='studio' && <button onClick={()=>setIsConfigModalOpen(true)} className="p-1.5 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors"><Music className="w-4 h-4"/></button>}
-                 </div>
+                 {activeTab==='script' && (
+                     <>
+                         <div className="h-4 w-px bg-white/10"></div>
+                         <button type="button" onClick={()=>setIsConfigModalOpen(true)} aria-label="Configurações do roteiro" title="Configurações do roteiro" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center hover:bg-white/10 rounded-full text-slate-300 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"><Settings className="w-5 h-5" aria-hidden="true"/></button>
+                     </>
+                 )}
             </div>
         </div>
 
@@ -1540,96 +1834,79 @@ export const ProjectEditor: React.FC = () => {
         {/* THUMBNAIL TROUBLESHOOTING MODAL */}
         {showThumbnailTroubleshooting && (
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-300">
-                <div className="bg-[#0F1629] border border-white/10 rounded-3xl p-8 max-w-2xl w-full shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto custom-scrollbar">
-                    <div className="flex items-center justify-between">
+                <div role="dialog" aria-modal="true" aria-labelledby="thumbnail-guide-title" className="bg-[#0F1629] border border-white/10 rounded-3xl p-8 max-w-2xl w-full shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto custom-scrollbar">
+                    <div className="flex items-center justify-between gap-4">
                         <div className="flex items-center gap-4">
                             <div className="p-3 bg-orange-500/10 rounded-2xl border border-orange-500/20">
-                                <ImageIcon className="w-8 h-8 text-orange-400" />
+                                <ImageIcon className="w-8 h-8 text-orange-400" aria-hidden="true" />
                             </div>
                             <div>
-                                <h2 className="text-2xl font-bold text-white">Diagnóstico de Thumbnail</h2>
-                                <p className="text-slate-400 text-sm">Por que a geração da imagem pode falhar?</p>
+                                <h2 id="thumbnail-guide-title" className="text-2xl font-bold text-white">Diagnóstico de Thumbnail</h2>
+                                <p className="text-slate-300 text-sm">A thumbnail nasce de um frame/cena do vídeo. Veja o que pode falhar:</p>
                             </div>
                         </div>
-                        <button onClick={() => setShowThumbnailTroubleshooting(false)} className="p-2 hover:bg-white/10 rounded-full transition-colors">
-                            <X className="w-6 h-6 text-slate-400" />
+                        <button type="button" autoFocus onClick={() => setShowThumbnailTroubleshooting(false)} aria-label="Fechar diagnóstico de thumbnail" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center hover:bg-white/10 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+                            <X className="w-6 h-6 text-slate-300" aria-hidden="true" />
                         </button>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="p-5 bg-black/40 rounded-2xl border border-white/5 space-y-3">
-                            <h3 className="text-xs font-bold text-orange-400 uppercase tracking-widest flex items-center gap-2">
-                                <Zap className="w-3 h-3" /> 1. Limites de Cota (Quota)
+                            <h3 className="text-xs font-bold text-orange-300 uppercase tracking-widest flex items-center gap-2">
+                                <Film className="w-4 h-4" aria-hidden="true" /> 1. Sem cena do vídeo
                             </h3>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">
-                                A geração de imagens consome mais cota da API Gemini. Se você gerou muitas imagens seguidas, pode ter atingido o limite temporário.
+                            <p className="text-sm text-slate-300 leading-relaxed">
+                                A base da thumbnail é uma cena/frame do próprio vídeo. Se os visuais ainda não foram gerados, não há frame para usar — gere as cenas na aba Visuais primeiro.
                             </p>
-                            <div className="p-2 bg-orange-500/5 border border-orange-500/10 rounded-lg">
-                                <p className="text-[10px] text-orange-300 italic">Dica: Aguarde alguns minutos ou use uma chave de API diferente.</p>
+                        </div>
+
+                        <div className="p-5 bg-black/40 rounded-2xl border border-white/5 space-y-3">
+                            <h3 className="text-xs font-bold text-blue-300 uppercase tracking-widest flex items-center gap-2">
+                                <Zap className="w-4 h-4" aria-hidden="true" /> 2. Fallback de imagem (Gemini)
+                            </h3>
+                            <p className="text-sm text-slate-300 leading-relaxed">
+                                Gerar imagem no Gemini é só o plano B, quando não há cena aproveitável. A cota de imagem é pequena e pode bloquear esse fallback — mas ela não é a causa principal quando já existem cenas.
+                            </p>
+                            <div className="p-3 bg-orange-500/5 border border-orange-500/10 rounded-lg">
+                                <p className="text-xs text-orange-200">Dica: com cenas geradas, a thumbnail usa o frame do vídeo e dispensa a cota de imagem.</p>
                             </div>
                         </div>
 
                         <div className="p-5 bg-black/40 rounded-2xl border border-white/5 space-y-3">
-                            <h3 className="text-xs font-bold text-blue-400 uppercase tracking-widest flex items-center gap-2">
-                                <Shield className="w-3 h-3" /> 2. Filtros de Segurança
+                            <h3 className="text-xs font-bold text-amber-300 uppercase tracking-widest flex items-center gap-2">
+                                <Shield className="w-4 h-4" aria-hidden="true" /> 3. Filtros de segurança
                             </h3>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">
-                                O Google possui filtros rigorosos para imagens. Se o tema do vídeo for sensível (violência, política pesada, etc), a IA pode recusar a geração.
-                            </p>
-                            <p className="text-[10px] text-slate-500">Tente simplificar o título do vídeo para algo mais neutro.</p>
-                        </div>
-
-                        <div className="p-5 bg-black/40 rounded-2xl border border-white/5 space-y-3">
-                            <h3 className="text-xs font-bold text-amber-400 uppercase tracking-widest flex items-center gap-2">
-                                <Activity className="w-3 h-3" /> 3. Erro de Conexão
-                            </h3>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">
-                                Imagens são arquivos grandes. Uma oscilação na internet ou timeout no servidor do Google pode interromper o processo.
+                            <p className="text-sm text-slate-300 leading-relaxed">
+                                No fallback, o Google pode recusar temas sensíveis. Simplificar o título do vídeo costuma destravar a geração do texto e da imagem reserva.
                             </p>
                         </div>
 
                         <div className="p-5 bg-black/40 rounded-2xl border border-white/5 space-y-3">
-                            <h3 className="text-xs font-bold text-green-400 uppercase tracking-widest flex items-center gap-2">
-                                <RefreshCw className="w-3 h-3" /> 4. Formato de Resposta
+                            <h3 className="text-xs font-bold text-green-300 uppercase tracking-widest flex items-center gap-2">
+                                <Activity className="w-4 h-4" aria-hidden="true" /> 4. Conexão ou imagem que não carrega
                             </h3>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">
-                                O app espera uma imagem em Base64. Se a API retornar um erro inesperado ou formato inválido, a thumbnail não será montada.
+                            <p className="text-sm text-slate-300 leading-relaxed">
+                                Se a imagem da cena não carregar no navegador (rede ou origem bloqueada), a montagem no canvas falha. Recarregue a página e tente de novo.
                             </p>
                         </div>
                     </div>
 
-                    <div className="p-5 bg-slate-900/50 rounded-2xl border border-white/5 space-y-4">
-                        <h3 className="text-sm font-bold text-white">Checklist de Estilo (Clickbait Intermediário)</h3>
-                        <div className="space-y-2">
-                            <div className="flex items-center gap-3 text-[11px] text-slate-300">
-                                <CheckCircle className="w-3 h-3 text-green-500" />
-                                <span>Expressões faciais moderadas (sem exageros tipo "boca aberta").</span>
-                            </div>
-                            <div className="flex items-center gap-3 text-[11px] text-slate-300">
-                                <CheckCircle className="w-3 h-3 text-green-500" />
-                                <span>Fundo levemente desfocado para destacar o assunto principal.</span>
-                            </div>
-                            <div className="flex items-center gap-3 text-[11px] text-slate-300">
-                                <CheckCircle className="w-3 h-3 text-green-500" />
-                                <span>Cores vibrantes e alto contraste, mas com aspecto profissional.</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="flex gap-3">
-                        <button 
+                    <div className="flex flex-wrap gap-3">
+                        <button
+                            type="button"
                             onClick={() => {
                                 clearExhaustedKeys();
-                                alert("Status das chaves resetado. Tente gerar a thumbnail novamente.");
+                                setEditorNotice({ kind: 'success', message: 'Status das chaves resetado. Tente gerar a thumbnail novamente.' });
                                 setShowThumbnailTroubleshooting(false);
                             }}
-                            className="flex-1 py-3 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold transition-all"
+                            className="flex-1 min-h-[44px] py-3 px-4 bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-sm font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
                         >
-                            Resetar Chaves e Tentar Novamente
+                            Resetar chaves e tentar novamente
                         </button>
-                        <button 
+                        <button
+                            type="button"
                             onClick={() => setShowThumbnailTroubleshooting(false)}
-                            className="px-6 py-3 bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 rounded-xl text-xs transition-all"
+                            className="min-h-[44px] px-6 py-3 bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 rounded-xl text-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                         >
                             Fechar
                         </button>
@@ -1846,129 +2123,63 @@ export const ProjectEditor: React.FC = () => {
             </div>
         )}
 
-        {/* THUMBNAIL TROUBLESHOOTING MODAL */}
-        {showThumbnailTroubleshooting && (
-            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-300">
-                <div className="bg-[#0F1629] border border-white/10 rounded-3xl p-8 max-w-2xl w-full shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto custom-scrollbar">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-4">
-                            <div className="p-3 bg-orange-500/10 rounded-2xl border border-orange-500/20">
-                                <ImageIcon className="w-8 h-8 text-orange-400" />
-                            </div>
-                            <div>
-                                <h2 className="text-2xl font-bold text-white">Erro na Thumbnail</h2>
-                                <p className="text-slate-400 text-sm">Por que a geração de imagem falhou?</p>
-                            </div>
-                        </div>
-                        <button onClick={() => setShowThumbnailTroubleshooting(false)} className="p-2 hover:bg-white/10 rounded-full transition-colors">
-                            <X className="w-6 h-6 text-slate-400" />
-                        </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="p-5 bg-black/40 rounded-2xl border border-white/5 space-y-3">
-                            <h3 className="text-xs font-bold text-orange-400 uppercase tracking-widest flex items-center gap-2">
-                                <Zap className="w-3 h-3" /> 1. Limite de Cota
-                            </h3>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">
-                                A geração de imagens consome muito mais cota da API do que texto. Se você gerou muitas imagens seguidas, pode ter atingido o limite temporário.
-                            </p>
-                        </div>
-
-                        <div className="p-5 bg-black/40 rounded-2xl border border-white/5 space-y-3">
-                            <h3 className="text-xs font-bold text-red-400 uppercase tracking-widest flex items-center gap-2">
-                                <Shield className="w-3 h-3" /> 2. Filtros de Segurança
-                            </h3>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">
-                                A IA pode recusar gerar imagens que contenham temas sensíveis, violentos ou protegidos por direitos autorais. Tente ajustar o título do vídeo.
-                            </p>
-                        </div>
-
-                        <div className="p-5 bg-black/40 rounded-2xl border border-white/5 space-y-3">
-                            <h3 className="text-xs font-bold text-blue-400 uppercase tracking-widest flex items-center gap-2">
-                                <Globe className="w-3 h-3" /> 3. Conexão e Timeout
-                            </h3>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">
-                                Imagens são arquivos pesados. Se sua internet oscilar ou o servidor do Google demorar a responder, a requisição pode falhar.
-                            </p>
-                        </div>
-
-                        <div className="p-5 bg-black/40 rounded-2xl border border-white/5 space-y-3">
-                            <h3 className="text-xs font-bold text-green-400 uppercase tracking-widest flex items-center gap-2">
-                                <CheckCircle className="w-3 h-3" /> 4. Formato de Resposta
-                            </h3>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">
-                                O app espera uma imagem em Base64. Se a API retornar um erro estrutural, a thumbnail não poderá ser montada no canvas.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="p-5 bg-slate-900/50 rounded-2xl border border-white/5 space-y-4">
-                        <h3 className="text-sm font-bold text-white">Checklist do Estilo Intermediário</h3>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {[
-                                'Sujeito principal à direita',
-                                'Lado esquerdo livre para texto',
-                                'Expressão moderada (não exagerada)',
-                                'Fundo com desfoque (bokeh)',
-                                'Cores vibrantes e profissionais',
-                                'Sem texto gerado pela IA'
-                            ].map((item, i) => (
-                                <div key={i} className="flex items-center gap-2 text-[10px] text-slate-400">
-                                    <Check className="w-3 h-3 text-orange-500" />
-                                    <span>{item}</span>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="flex gap-3">
-                        <button 
-                            onClick={() => {
-                                clearExhaustedKeys();
-                                alert("Chaves de API resetadas. Tente gerar a thumbnail novamente.");
-                                setShowThumbnailTroubleshooting(false);
-                            }}
-                            className="flex-1 py-3 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold transition-all"
-                        >
-                            Resetar Chaves e Tentar Novamente
-                        </button>
-                        <button 
-                            onClick={() => setShowThumbnailTroubleshooting(false)}
-                            className="px-6 py-3 bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 rounded-xl text-xs transition-all"
-                        >
-                            Fechar
-                        </button>
-                    </div>
-                </div>
-            </div>
-        )}
-
-        {isConfigModalOpen && createPortal(
+        {(activeTab === 'script' || activeTab === 'audio') && isConfigModalOpen && createPortal(
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
                 <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setIsConfigModalOpen(false)}></div>
-                <div className="relative bg-[#0F1629] border border-white/10 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
+                <div role="dialog" aria-modal="true" aria-labelledby="editor-config-title" className="relative bg-[#0F1629] border border-white/10 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
                     <div className="bg-white/5 p-4 border-b border-white/5 flex justify-between items-center">
-                        <h3 className="font-bold text-white flex items-center gap-2"><Sliders className="w-4 h-4" /> Configuration</h3>
-                        <button onClick={() => setIsConfigModalOpen(false)}><X className="w-4 h-4 text-slate-400" /></button>
+                        <h3 id="editor-config-title" className="font-bold text-white flex items-center gap-2"><Sliders className="w-5 h-5" aria-hidden="true" /> {activeTab === 'script' ? 'Configuração do roteiro' : 'Configuração da voz'}</h3>
+                        <button type="button" autoFocus onClick={() => setIsConfigModalOpen(false)} aria-label="Fechar configuração" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"><X className="w-5 h-5 text-slate-300" aria-hidden="true" /></button>
                     </div>
                     <div className="p-6 space-y-4">
                         {activeTab === 'script' && (
                              <>
-                                <label className="text-xs font-bold text-slate-400 uppercase">Tone</label>
-                                <select value={scriptTone} onChange={(e) => setScriptTone(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-sm outline-none">{TONE_OPTIONS.map(t=><option key={t} value={t}>{t}</option>)}</select>
-                                <label className="text-xs font-bold text-slate-400 uppercase">Context</label>
-                                <textarea value={scriptContext} onChange={(e)=>setScriptContext(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-sm h-24 outline-none" />
-                                <button onClick={handleGenerateScript} className="w-full bg-orange-600 text-white py-3 rounded-lg font-bold mt-2">Generate Script</button>
+                                <label htmlFor="editor-script-tone" className="block text-xs font-bold text-slate-300 uppercase">Tom do roteiro</label>
+                                <select id="editor-script-tone" value={scriptTone} onChange={(e) => setScriptTone(e.target.value)} className="w-full min-h-[44px] bg-black/40 border border-white/10 rounded-lg p-2 text-white text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">{TONE_OPTIONS.map(tone=><option key={tone} value={tone}>{tone}</option>)}</select>
+                                <label htmlFor="editor-script-context" className="block text-xs font-bold text-slate-300 uppercase">Contexto adicional</label>
+                                <textarea id="editor-script-context" value={scriptContext} onChange={(e)=>setScriptContext(e.target.value)} placeholder="Detalhes que o roteiro deve considerar (opcional)" className="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-white text-sm h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400" />
+                                <button type="button" onClick={requestGenerateScript} disabled={isGeneratingScript} className="w-full min-h-[44px] bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white py-3 rounded-lg font-bold mt-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">{isGeneratingScript ? 'Gerando roteiro…' : video.script?.segments?.length ? 'Regenerar roteiro' : 'Gerar roteiro'}</button>
                              </>
                         )}
                         {(activeTab === 'audio') && (
                              <>
-                                <label className="text-xs font-bold text-slate-400 uppercase">Voice</label>
-                                <select value={selectedVoice} onChange={(e) => setSelectedVoice(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-sm outline-none">{VOICE_OPTIONS.map(v=><option key={v.id} value={v.id}>{v.label}</option>)}</select>
-                                <button onClick={handleGenerateAudio} className="w-full bg-orange-600 text-white py-3 rounded-lg font-bold mt-2">Generate Audio</button>
+                                <label htmlFor="editor-voice" className="block text-xs font-bold text-slate-300 uppercase">Voz</label>
+                                <select id="editor-voice" value={selectedVoice} onChange={(e) => setSelectedVoice(e.target.value)} className="w-full min-h-[44px] bg-black/40 border border-white/10 rounded-lg p-2 text-white text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">{VOICE_OPTIONS.map(voice=><option key={voice.id} value={voice.id}>{voice.label}</option>)}</select>
+                                <button type="button" onClick={handlePreviewVoice} disabled={isPreviewingVoice} aria-label="Ouvir prévia da voz selecionada" className="w-full min-h-[44px] border border-white/15 hover:bg-white/5 disabled:opacity-50 text-slate-100 py-3 rounded-lg font-bold flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+                                    {isPreviewingVoice ? <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> : <Volume2 className="w-5 h-5" aria-hidden="true" />}
+                                    {isPreviewingVoice ? 'Tocando prévia…' : 'Ouvir prévia da voz'}
+                                </button>
+                                <button type="button" onClick={requestGenerateAudio} disabled={isGeneratingAudio} className="w-full min-h-[44px] bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white py-3 rounded-lg font-bold mt-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">{isGeneratingAudio ? 'Gerando áudio…' : video.audioUrl ? 'Regenerar áudio' : 'Gerar áudio'}</button>
                              </>
                         )}
+                    </div>
+                </div>
+            </div>,
+            document.body
+        )}
+
+        {pendingConfirm && createPortal(
+            <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+                <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setPendingConfirm(null)}></div>
+                <div role="alertdialog" aria-modal="true" aria-labelledby="editor-confirm-title" aria-describedby="editor-confirm-message" className="relative bg-[#0F1629] border border-white/10 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4 animate-in fade-in zoom-in duration-200">
+                    <h3 id="editor-confirm-title" className="text-lg font-bold text-white">{pendingConfirm.title}</h3>
+                    <p id="editor-confirm-message" className="text-sm text-slate-300 leading-relaxed">{pendingConfirm.message}</p>
+                    <div className="flex flex-wrap gap-3 pt-2">
+                        <button
+                            type="button"
+                            autoFocus
+                            onClick={() => setPendingConfirm(null)}
+                            className="flex-1 min-h-[44px] px-4 py-3 rounded-xl border border-white/15 text-slate-100 hover:bg-white/5 font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                        >
+                            Cancelar
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => { const confirm = pendingConfirm; setPendingConfirm(null); confirm.onConfirm(); }}
+                            className="flex-1 min-h-[44px] px-4 py-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+                        >
+                            {pendingConfirm.confirmLabel}
+                        </button>
                     </div>
                 </div>
             </div>,

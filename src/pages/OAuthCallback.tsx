@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useProjects } from '../context/ProjectContext';
-import { Loader2, CheckCircle, XCircle } from 'lucide-react';
+import { Loader2, CheckCircle, XCircle, RotateCcw, ArrowLeft, Copy } from 'lucide-react';
 
 /**
  * OAuthCallback — handles the YouTube Authorization Code Flow redirect.
@@ -33,6 +33,39 @@ export const OAuthCallback: React.FC = () => {
 
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [message, setMessage] = useState('Conectando ao YouTube...');
+  // Detalhe técnico fica recolhido: a mensagem simples vem primeiro e a tela
+  // de erro NÃO redireciona sozinha — a pessoa lê, copia e decide o próximo passo.
+  const [detail, setDetail] = useState('');
+  const [targetProjectId, setTargetProjectId] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState('');
+
+  const fail = (simple: string, technical?: string) => {
+    setStatus('error');
+    setMessage(simple);
+    setDetail(technical || simple);
+  };
+
+  // Só LÊ o projeto alvo (sem consumir a sessão) para oferecer a volta certa.
+  const readTargetProjectId = (): string | null => {
+    try {
+      const fromTarget = sessionStorage.getItem('yt_oauth_target_project');
+      if (fromTarget && fromTarget !== 'default') return fromTarget;
+      const raw = sessionStorage.getItem('yt_oauth_pending');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed?.projectId && parsed.projectId !== 'default' ? parsed.projectId : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const copyDetails = async () => {
+    try {
+      await navigator.clipboard.writeText(detail || message);
+      setCopyFeedback('Detalhes copiados.');
+    } catch {
+      setCopyFeedback('Não foi possível copiar automaticamente — abra “Detalhes técnicos” e copie o texto manualmente.');
+    }
+  };
 
   useEffect(() => {
     const handle = async () => {
@@ -40,30 +73,34 @@ export const OAuthCallback: React.FC = () => {
       const code = urlParams.get('code');
       const state = urlParams.get('state');
       const errorParam = urlParams.get('error');
+      setTargetProjectId(readTargetProjectId());
 
       // Clean URL immediately so the code can't be replayed
       window.history.replaceState({}, '', '/oauth/callback');
 
       if (errorParam) {
-        setStatus('error');
-        setMessage(`Acesso negado pelo Google: ${errorParam}`);
-        setTimeout(() => navigate('/'), 4000);
+        fail(
+          'O Google não autorizou a conexão do canal. Nada foi alterado — você pode tentar de novo e aceitar a autorização.',
+          `Acesso negado pelo Google: ${errorParam}`,
+        );
         return;
       }
 
       if (!code) {
-        setStatus('error');
-        setMessage('Código de autorização não encontrado na URL.');
-        setTimeout(() => navigate('/'), 4000);
+        fail(
+          'Não recebemos a confirmação do Google, então o canal não foi conectado. Tente conectar de novo a partir do projeto.',
+          'Código de autorização não encontrado na URL de retorno.',
+        );
         return;
       }
 
       // Validate CSRF state
       const pendingRaw = sessionStorage.getItem('yt_oauth_pending');
       if (!pendingRaw) {
-        setStatus('error');
-        setMessage('Sessão de autenticação expirada. Tente conectar novamente.');
-        setTimeout(() => navigate('/'), 4000);
+        fail(
+          'Esta tentativa de conexão expirou (pode ter passado muito tempo ou a aba foi reaberta). Volte ao projeto e clique em conectar novamente.',
+          'Sessão de autenticação expirada: yt_oauth_pending ausente no sessionStorage.',
+        );
         return;
       }
 
@@ -72,37 +109,40 @@ export const OAuthCallback: React.FC = () => {
         pending = JSON.parse(pendingRaw);
       } catch {
         sessionStorage.removeItem('yt_oauth_pending');
-        setStatus('error');
-        setMessage('Dados de sessão corrompidos. Tente novamente.');
-        setTimeout(() => navigate('/'), 4000);
+        fail(
+          'Os dados desta tentativa de conexão ficaram inválidos. Volte ao projeto e clique em conectar novamente.',
+          'Dados de sessão corrompidos: yt_oauth_pending não é JSON válido.',
+        );
         return;
       }
 
       if (pending.state !== state) {
         sessionStorage.removeItem('yt_oauth_pending');
-        setStatus('error');
-        setMessage('Falha de verificação de segurança (state mismatch). Tente novamente.');
-        setTimeout(() => navigate('/'), 4000);
+        fail(
+          'A verificação de segurança desta conexão não bateu, então ela foi cancelada por proteção. Volte ao projeto e tente conectar de novo.',
+          'Falha de verificação de segurança (state mismatch).',
+        );
         return;
       }
 
       sessionStorage.removeItem('yt_oauth_pending');
 
       // Exchange code for tokens via Edge Function
-      setMessage('Trocando código por tokens...');
+      setMessage('Confirmando a autorização com o Google...');
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
       const supabaseAnon = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
       if (!supabaseUrl) {
-        setStatus('error');
-        setMessage('Supabase não configurado. Configure VITE_SUPABASE_URL nas variáveis de ambiente.');
-        setTimeout(() => navigate('/'), 5000);
+        fail(
+          'A conexão não pôde ser concluída porque o servidor da plataforma não está configurado. O canal não foi conectado.',
+          'Supabase não configurado. Configure VITE_SUPABASE_URL nas variáveis de ambiente.',
+        );
         return;
       }
 
       try {
         const edgeFunctionUrl = `${supabaseUrl}/functions/v1/exchange-code`;
-        setMessage(`Conectando ao servidor...\n→ ${edgeFunctionUrl}`);
+        setMessage('Conectando ao servidor para concluir a conexão do canal...');
 
         let res: Response;
         try {
@@ -142,9 +182,10 @@ export const OAuthCallback: React.FC = () => {
           ].join('\n');
 
           console.error('[OAuthCallback] Network/CORS error:\n' + diagnosis);
-          setStatus('error');
-          setMessage(diagnosis);
-          setTimeout(() => navigate('/'), 15000);
+          fail(
+            'Não conseguimos falar com o servidor para concluir a conexão. O canal não foi conectado — tente de novo em instantes; se repetir, copie os detalhes técnicos.',
+            diagnosis,
+          );
           return;
         }
 
@@ -177,7 +218,7 @@ export const OAuthCallback: React.FC = () => {
 
         // Save access_token into AuthContext + localStorage
         await setYoutubeToken(data.access_token);
-        setMessage('Token salvo. Buscando dados do canal...');
+        setMessage('Autorização confirmada. Buscando os dados do canal...');
 
         let channelData = data.channel;
         if (!channelData?.id) {
@@ -226,9 +267,10 @@ export const OAuthCallback: React.FC = () => {
         setTimeout(() => navigate(redirectTo), 2000);
       } catch (err: any) {
         console.error('[OAuthCallback] Error:', err);
-        setStatus('error');
-        setMessage(`Erro: ${err.message}`);
-        setTimeout(() => navigate('/'), 5000);
+        fail(
+          'Não foi possível concluir a conexão do canal. Nada foi conectado — tente de novo a partir do projeto; se repetir, copie os detalhes técnicos.',
+          String(err?.message || err),
+        );
       }
     };
 
@@ -236,33 +278,96 @@ export const OAuthCallback: React.FC = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const backTo = targetProjectId ? `/project/${targetProjectId}` : '/projects';
+  const backLabel = targetProjectId ? 'Voltar ao projeto' : 'Voltar para os projetos';
+
   return (
-    <div className="min-h-screen bg-[#080D1A] flex items-center justify-center">
-      <div className="bg-[#0F1629] border border-white/10 rounded-2xl p-10 max-w-md w-full flex flex-col items-center gap-6 shadow-2xl">
+    <div className="min-h-screen bg-[#080D1A] flex items-center justify-center p-4">
+      <div className="bg-[#0F1629] border border-white/10 rounded-2xl p-8 sm:p-10 max-w-md w-full flex flex-col items-center gap-6 shadow-2xl">
         {status === 'loading' && (
-          <Loader2 className="w-12 h-12 text-orange-400 animate-spin" />
+          <Loader2 aria-hidden="true" className="w-12 h-12 text-orange-400 animate-spin" />
         )}
         {status === 'success' && (
-          <CheckCircle className="w-12 h-12 text-green-400" />
+          <CheckCircle aria-hidden="true" className="w-12 h-12 text-green-400" />
         )}
         {status === 'error' && (
-          <XCircle className="w-12 h-12 text-red-400" />
+          <XCircle aria-hidden="true" className="w-12 h-12 text-red-400" />
         )}
-        <div className="text-center">
-          <h2 className="text-xl font-bold text-white mb-2">
+        <div className="text-center w-full">
+          <h1 className="text-xl font-bold text-white mb-2">
             {status === 'loading' && 'Conectando YouTube'}
             {status === 'success' && 'Conectado!'}
-            {status === 'error' && 'Erro na conexão'}
-          </h2>
-          {status === 'error' ? (
-            <pre className="text-left text-xs text-slate-300 bg-slate-900 border border-slate-700 rounded-lg p-4 mt-2 whitespace-pre-wrap break-words max-h-80 overflow-y-auto">
-              {message}
-            </pre>
-          ) : (
-            <p className="text-slate-400 text-sm">{message}</p>
+            {status === 'error' && 'Não foi possível conectar'}
+          </h1>
+          <p
+            role={status === 'error' ? 'alert' : 'status'}
+            aria-live="polite"
+            className="text-slate-200 text-base leading-relaxed"
+          >
+            {message}
+          </p>
+
+          {status === 'success' && (
+            <>
+              <p className="text-slate-400 text-sm mt-3">Voltando ao projeto em instantes...</p>
+              <button
+                type="button"
+                onClick={() => navigate(backTo)}
+                className="mt-4 min-h-[44px] px-5 py-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+              >
+                {targetProjectId ? 'Ir ao projeto agora' : 'Ir para os projetos agora'}
+              </button>
+            </>
           )}
-          {status !== 'loading' && (
-            <p className="text-slate-600 text-xs mt-3">Redirecionando em instantes...</p>
+
+          {status === 'error' && (
+            <div className="mt-5 space-y-4 text-left">
+              <p className="text-sm text-slate-300">
+                Esta tela não sai sozinha. Para tentar de novo, volte ao projeto e clique em
+                “Conectar canal” — a autorização precisa começar de lá.
+              </p>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate(backTo)}
+                  className="min-h-[48px] px-5 py-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+                >
+                  <RotateCcw aria-hidden="true" className="w-4 h-4" />
+                  Tentar de novo no projeto
+                </button>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate(backTo)}
+                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-100 font-medium flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+                  >
+                    <ArrowLeft aria-hidden="true" className="w-4 h-4" />
+                    {backLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={copyDetails}
+                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-100 font-medium flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+                  >
+                    <Copy aria-hidden="true" className="w-4 h-4" />
+                    Copiar detalhes
+                  </button>
+                </div>
+              </div>
+              {copyFeedback && (
+                <p role="status" aria-live="polite" className="text-sm text-slate-200">{copyFeedback}</p>
+              )}
+              {detail && (
+                <details className="rounded-lg border border-slate-700 bg-slate-900">
+                  <summary className="min-h-[44px] flex items-center px-4 py-2.5 text-sm font-medium text-slate-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 rounded-lg">
+                    Detalhes técnicos
+                  </summary>
+                  <pre className="text-left text-xs text-slate-300 border-t border-slate-700 p-4 whitespace-pre-wrap break-words max-h-80 overflow-y-auto">
+                    {detail}
+                  </pre>
+                </details>
+              )}
+            </div>
           )}
         </div>
       </div>
