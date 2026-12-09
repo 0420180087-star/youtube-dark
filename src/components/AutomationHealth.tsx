@@ -2,14 +2,21 @@
  * AutomationHealth — painel de diagnóstico da automação.
  *
  * Responde, sem abrir o console, às 4 perguntas que travam a automação:
- *   1. O schema do Supabase está completo? (bootstrap.sql aplicado?)
+ *   1. O banco de dados da automação está completo?
  *   2. As chaves de API estão salvas?
- *   3. O canal do YouTube está conectado e com token válido?
- *   4. O runner headless (GitHub Actions) está vivo?
+ *   3. O canal do YouTube está conectado e com acesso válido?
+ *   4. A automação em nuvem (GitHub Actions) está viva?
+ *
+ * Critério único de "automação em nuvem ativa" (mesmo do Scheduler e do
+ * painel de teste): sinal até 20 min = ativa, 21–90 min = atenção, mais
+ * de 90 min = provavelmente parada (o vigia acorda a automação a cada
+ * 10 min).
+ * A linguagem da tela é simples; o detalhe técnico fica recolhido.
  */
 
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, XCircle, AlertTriangle, Loader2, Stethoscope, RefreshCw } from 'lucide-react';
+import { CheckCircle2, XCircle, AlertTriangle, Loader2, Stethoscope, RefreshCw, ArrowRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { isProjectDataConfigured, getProjectDataHealth, listCloudQuotaEvents, getCloudHeartbeat } from '../services/projectDataService';
 import { useAuth } from '../context/AuthContext';
 import { useProjects } from '../context/ProjectContext';
@@ -23,7 +30,20 @@ interface Check {
   label: string;
   state: State;
   detail: string;
+  /** Detalhe técnico, mostrado recolhido (nunca como instrução principal). */
+  tech?: string;
+  /** Caminho direto para onde se corrige. */
+  action?: { label: string; to: string };
 }
+
+const STATE_LABEL: Record<State, string> = {
+  ok: 'Tudo certo',
+  warn: 'Atenção',
+  fail: 'Problema',
+  checking: 'Verificando',
+};
+
+const SETTINGS_ACTION = { label: 'Abrir Configurações', to: '/settings' };
 
 // Nenhuma tabela é legível pelo navegador com a chave anon (projects,
 // user_profiles e autopilot_logs entraram no lockdown da migration 008;
@@ -31,7 +51,7 @@ interface Check {
 // Edge Function project-data (ação health) e as chaves/canais via user-data.
 
 const StateIcon: React.FC<{ state: State }> = ({ state }) => {
-  if (state === 'checking') return <Loader2 className="w-4 h-4 text-slate-500 animate-spin flex-shrink-0" />;
+  if (state === 'checking') return <Loader2 className="w-4 h-4 text-slate-300 animate-spin flex-shrink-0" />;
   if (state === 'ok') return <CheckCircle2 className="w-4 h-4 text-green-400 flex-shrink-0" />;
   if (state === 'warn') return <AlertTriangle className="w-4 h-4 text-yellow-400 flex-shrink-0" />;
   return <XCircle className="w-4 h-4 text-red-400 flex-shrink-0" />;
@@ -42,17 +62,23 @@ export const AutomationHealth: React.FC = () => {
   const { projects } = useProjects();
   const [checks, setChecks] = useState<Check[]>([]);
   const [isChecking, setIsChecking] = useState(false);
+  const [verifiedAt, setVerifiedAt] = useState<string | null>(null);
 
   const runChecks = async () => {
     setIsChecking(true);
     const result: Check[] = [];
+    // Resultado progressivo: cada verificação aparece assim que termina,
+    // em vez de esperar todas para mostrar qualquer coisa.
+    const push = (check: Check) => { result.push(check); setChecks([...result]); };
 
     if (!isProjectDataConfigured()) {
       setChecks([{
-        label: 'Supabase',
+        label: 'Conexão com a nuvem',
         state: 'fail',
-        detail: 'VITE_SUPABASE_URL ausente no build. A automação headless não funciona sem isso.',
+        detail: 'A conexão com a nuvem não está configurada nesta versão do app, então a automação não consegue rodar com a página fechada.',
+        tech: 'VITE_SUPABASE_URL ausente no build.',
       }]);
+      setVerifiedAt(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
       setIsChecking(false);
       return;
     }
@@ -63,23 +89,26 @@ export const AutomationHealth: React.FC = () => {
       const health = await getProjectDataHealth();
       const missing = Object.entries(health.tables).filter(([, ok]) => !ok).map(([name]) => name);
       if (!health.lock_function) missing.push('acquire_autopilot_lock()');
-      result.push({
-        label: 'Schema do banco',
+      push({
+        label: 'Banco de dados da automação',
         state: missing.length === 0 ? 'ok' : 'fail',
         detail: missing.length === 0
-          ? 'Todas as tabelas e funções necessárias existem.'
-          : `Faltando: ${missing.join(', ')}. Execute supabase/bootstrap.sql no SQL Editor e confira o deploy.`,
+          ? 'Está completo: tudo o que a automação precisa guardar tem onde ficar.'
+          : 'Está incompleto: falta parte da estrutura que a automação usa para guardar projetos e registros. Isso é um ajuste de instalação, não algo para você resolver na tela.',
+        tech: missing.length === 0 ? undefined : `Faltando: ${missing.join(', ')}. Correção técnica: aplicar supabase/bootstrap.sql e conferir o deploy.`,
       });
     } catch (e: any) {
       // Função ainda não deployada / sessão expirada: aviso claro, sem travar.
       const msg = String(e?.message || e);
       const sessionExpired = /401|Token do Google|Sessão de login/i.test(msg);
-      result.push({
-        label: 'Schema do banco',
+      push({
+        label: 'Banco de dados da automação',
         state: 'warn',
         detail: sessionExpired
-          ? 'Não foi possível verificar o schema: sessão de login do app expirada. Clique em "Entrar novamente e sincronizar" em Configurações.'
-          : `Não foi possível verificar o schema via project-data (${msg}). Se o deploy acabou de subir, aguarde a Edge Function project-data ser publicada.`,
+          ? 'Não deu para verificar agora porque sua sessão de login do app expirou. Entre novamente em Configurações para a verificação voltar a funcionar.'
+          : 'Não deu para verificar agora. Se uma atualização acabou de ser publicada, aguarde alguns minutos e reverifique.',
+        tech: `Verificação via project-data falhou: ${msg}`,
+        action: sessionExpired ? SETTINGS_ACTION : undefined,
       });
     }
 
@@ -94,12 +123,13 @@ export const AutomationHealth: React.FC = () => {
         const fresh = await renewGoogleToken(false, user.email.trim().toLowerCase());
         if (fresh) { loginToken = fresh; valid = true; }
       }
-      result.push({
+      push({
         label: 'Sessão de login',
         state: valid ? 'ok' : 'warn',
         detail: valid
-          ? 'Sessão de login do app válida — a nuvem aceita ler e gravar suas chaves.'
-          : 'Sessão de login do app expirada (o refresh token do canal NÃO foi afetado). Em Configurações, clique em "Entrar novamente e sincronizar".',
+          ? 'Você está conectada e a nuvem aceita ler e gravar suas chaves.'
+          : 'Sua sessão de login do app expirou. A conexão do canal do YouTube NÃO foi afetada. Em Configurações, clique em "Entrar novamente e sincronizar".',
+        action: valid ? undefined : SETTINGS_ACTION,
       });
     }
 
@@ -112,28 +142,32 @@ export const AutomationHealth: React.FC = () => {
         const cloudEmail = (settings.email || '').toLowerCase();
         const appEmail = user.email.trim().toLowerCase();
         if (cloudEmail && cloudEmail !== appEmail) {
-          result.push({
+          push({
             label: 'Chaves de API',
             state: 'fail',
-            detail: `A nuvem respondeu pela conta ${cloudEmail}, mas seus projetos pertencem a ${appEmail}. A automação procura em ${appEmail}. Em Configurações, clique em "Entrar novamente e sincronizar" e escolha ${appEmail}.`,
+            detail: `A nuvem respondeu pela conta ${cloudEmail}, mas seus projetos pertencem a ${appEmail}, e é lá que a automação procura as chaves. Em Configurações, clique em "Entrar novamente e sincronizar" e escolha ${appEmail}.`,
+            action: SETTINGS_ACTION,
           });
         } else
-        result.push({
+        push({
           label: 'Chaves de API',
           state: geminiCount > 0 ? (hasPexels ? 'ok' : 'warn') : 'fail',
           detail: geminiCount === 0
-            ? `Nenhuma chave Gemini salva para ${cloudEmail || appEmail}. Sem ela o runner não gera nada — salve em Configurações.`
-            : `${geminiCount} chave(s) Gemini para ${cloudEmail || appEmail}${hasPexels ? ' + Pexels' : ' — Pexels ausente, os visuais cairão para geração por IA'}.`,
+            ? `Nenhuma chave Gemini salva para ${cloudEmail || appEmail}. Sem ela a automação não gera nada — salve uma em Configurações.`
+            : `${geminiCount} chave(s) Gemini salva(s) para ${cloudEmail || appEmail}${hasPexels ? ', e a chave de imagens (Pexels) também.' : '. Falta a chave de imagens (Pexels): sem ela, as imagens são geradas por IA.'}`,
+          action: geminiCount === 0 || !hasPexels ? SETTINGS_ACTION : undefined,
         });
       } catch (e: any) {
         const msg = String(e?.message || e);
         const sessionExpired = /401|Token do Google|Sessão de login/i.test(msg);
-        result.push({
+        push({
           label: 'Chaves de API',
           state: 'fail',
           detail: sessionExpired
-            ? `Sessão de login do app expirada — as chaves não puderam ser lidas. Clique em "Entrar novamente e sincronizar" em Configurações. (O refresh token do canal continua salvo.)`
-            : `Não foi possível ler as configurações: ${msg}. Faça deploy da Edge Function user-data e rode supabase/bootstrap.sql.`,
+            ? 'Sua sessão de login do app expirou, então as chaves não puderam ser lidas. Clique em "Entrar novamente e sincronizar" em Configurações. (A conexão do canal continua salva.)'
+            : 'Não foi possível ler suas chaves agora. Tente reverificar em alguns minutos.',
+          tech: sessionExpired ? undefined : `Leitura via user-data falhou: ${msg}`,
+          action: SETTINGS_ACTION,
         });
       }
     }
@@ -146,25 +180,28 @@ export const AutomationHealth: React.FC = () => {
       const { data: quota, error: quotaError } = await listCloudQuotaEvents(since, 50);
 
       if (quotaError) {
-        result.push({
-          label: 'Cota Gemini',
+        push({
+          label: 'Limite de uso do Gemini',
           state: 'warn',
-          detail: `Não foi possível ler os eventos de cota: ${quotaError.message}. Confira o deploy da Edge Function project-data.`,
+          detail: 'Não deu para verificar se o limite de uso do Gemini foi atingido. Tente reverificar em alguns minutos.',
+          tech: `Leitura de eventos de cota falhou: ${quotaError.message}`,
         });
       } else if (!quota?.length) {
-        result.push({
-          label: 'Cota Gemini',
+        push({
+          label: 'Limite de uso do Gemini',
           state: 'ok',
-          detail: 'Nenhum erro 429/503 do Gemini nas últimas 24h.',
+          detail: 'O Gemini não recusou pedidos por limite de uso nas últimas 24h.',
         });
       } else {
         const keys = new Set(quota.map((q: any) => q.key_masked));
         const last = quota[0] as any;
         const daily = quota.filter((q: any) => (q.cooldown_ms || 0) >= 30 * 60 * 1000).length;
-        result.push({
-          label: 'Cota Gemini',
+        push({
+          label: 'Limite de uso do Gemini',
           state: daily > 0 ? 'fail' : 'warn',
-          detail: `${quota.length} evento(s) de cota nas últimas 24h em ${keys.size} chave(s)${daily > 0 ? ` — ${daily} de limite diário` : ''}. Último: ${last.reason} (${last.runner}, chave ${last.key_masked}, ${new Date(last.created_at).toLocaleString('pt-BR')}).${daily > 0 ? ' Adicione outra chave em Configurações ou aumente o limite no Google AI Studio.' : ''}`,
+          detail: `O Gemini recusou pedidos por limite de uso ${quota.length} vez(es) nas últimas 24h, em ${keys.size} chave(s)${daily > 0 ? ` — ${daily} vez(es) foi o limite do dia, que só libera no dia seguinte` : ''}. Última recusa em ${new Date(last.created_at).toLocaleString('pt-BR')}.${daily > 0 ? ' Adicionar outra chave em Configurações ajuda a não parar.' : ''}`,
+          tech: `Último evento: ${last.reason} (origem: ${last.runner}, chave ${last.key_masked}).`,
+          action: daily > 0 ? SETTINGS_ACTION : undefined,
         });
       }
     }
@@ -179,22 +216,25 @@ export const AutomationHealth: React.FC = () => {
           const row = authRows.find(r => r.project_id === p.id);
           return !row?.has_refresh_token || row?.token_status === 'revoked';
         });
-        result.push({
+        push({
           label: 'Canais do YouTube',
           state: disconnected.length === 0 ? 'ok' : 'warn',
           detail: disconnected.length === 0
-            ? `${autoProjects.length} projeto(s) com canal conectado e token válido.`
-            : `${disconnected.length} projeto(s) sem canal válido (${disconnected.map(p => p.title).join(', ')}). Os vídeos serão gerados e ficarão agendados até a reconexão.`,
+            ? `${autoProjects.length} projeto(s) com automação ligada e canal do YouTube conectado.`
+            : `${disconnected.length} projeto(s) sem canal conectado (${disconnected.map(p => p.title).join(', ')}). Os vídeos continuam sendo gerados e ficam agendados até você reconectar o canal nas configurações do projeto.`,
+          action: disconnected.length === 0 ? undefined : { label: 'Abrir meus projetos', to: '/projects' },
         });
       } catch (e: any) {
         const msg = String(e?.message || e);
         const sessionExpired = /401|Token do Google|Sessão de login/i.test(msg);
-        result.push({
+        push({
           label: 'Canais do YouTube',
           state: 'warn',
           detail: sessionExpired
-            ? `Não foi possível verificar os canais: a sessão de login do app expirou. O refresh token do canal continua salvo na nuvem — renove a sessão em Configurações ("Entrar novamente e sincronizar").`
-            : `Falha ao verificar: ${msg}`,
+            ? 'Não deu para verificar os canais porque sua sessão de login do app expirou. A conexão do canal continua salva na nuvem — renove a sessão em Configurações ("Entrar novamente e sincronizar").'
+            : 'Não deu para verificar os canais agora. Tente reverificar em alguns minutos.',
+          tech: sessionExpired ? undefined : `Verificação de canais falhou: ${msg}`,
+          action: sessionExpired ? SETTINGS_ACTION : undefined,
         });
       }
     }
@@ -203,23 +243,28 @@ export const AutomationHealth: React.FC = () => {
     const { data: hb } = await getCloudHeartbeat('github-actions');
 
     if (!hb?.last_seen_at) {
-      result.push({
-        label: 'Runner headless',
+      push({
+        label: 'Automação em nuvem (GitHub Actions)',
         state: 'fail',
-        detail: 'O GitHub Actions nunca rodou. Configure os secrets do repositório (veja SETUP.md, passo 3).',
+        detail: 'Ela nunca deu sinal de vida, então nada é gerado com a página fechada. "Executar Agora" nesta aba continua funcionando.',
+        tech: 'Nenhum heartbeat de github-actions registrado. Configuração técnica: secrets do repositório (SETUP.md, passo 3).',
       });
     } else {
       const ageMin = Math.round((Date.now() - new Date(hb.last_seen_at).getTime()) / 60000);
-      result.push({
-        label: 'Runner headless',
-        state: ageMin <= 60 ? 'ok' : 'warn',
-        detail: ageMin <= 60
-          ? `Vivo — último sinal há ${ageMin} min. ${hb.detail || ''}`
-          : `Sem sinal há ${ageMin} min (cron roda a cada 15 min). Verifique a aba Actions do repositório.`,
+      push({
+        label: 'Automação em nuvem (GitHub Actions)',
+        state: ageMin <= 20 ? 'ok' : ageMin <= 90 ? 'warn' : 'fail',
+        detail: ageMin <= 20
+          ? `Ativa — último sinal há ${ageMin} min (critério: até 20 min ativa, 21–90 atenção, mais de 90 provavelmente parada).`
+          : ageMin <= 90
+            ? `Atenção — último sinal há ${ageMin} min (critério: até 20 min ativa, 21–90 atenção, mais de 90 provavelmente parada).`
+            : `Sem sinal há ${ageMin} min, acima de 90 min: provavelmente parada. Com a página fechada, nada é gerado até ela voltar; nesta aba, "Executar Agora" continua funcionando.`,
+        tech: hb.detail ? `Último detalhe registrado: ${hb.detail}` : undefined,
       });
     }
 
     setChecks(result);
+    setVerifiedAt(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
     setIsChecking(false);
   };
 
@@ -243,28 +288,50 @@ export const AutomationHealth: React.FC = () => {
           <Stethoscope className="w-5 h-5 text-orange-400" />
           Saúde da Automação
         </h2>
-        <button
-          onClick={runChecks}
-          disabled={isChecking}
-          className="flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-white disabled:opacity-50 transition-colors"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isChecking ? 'animate-spin' : ''}`} />
-          Reverificar
-        </button>
+        <div className="flex items-center gap-3">
+          <span role="status" className="text-xs text-slate-300">
+            {isChecking ? 'Verificando…' : verifiedAt ? `Verificado às ${verifiedAt}` : ''}
+          </span>
+          <button
+            onClick={runChecks}
+            disabled={isChecking}
+            aria-label="Reverificar a saúde da automação"
+            className="flex min-h-[44px] items-center gap-1.5 px-3 rounded-lg bg-slate-800/70 hover:bg-slate-700 text-sm text-slate-200 disabled:opacity-50 transition-colors"
+          >
+            <RefreshCw aria-hidden="true" className={`w-4 h-4 ${isChecking ? 'animate-spin' : ''}`} />
+            Reverificar
+          </button>
+        </div>
       </div>
 
       <div className="space-y-2">
         {checks.length === 0 && isChecking && (
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <Loader2 className="w-4 h-4 animate-spin" /> Verificando...
+          <div role="status" className="flex items-center gap-2 text-sm text-slate-300">
+            <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> Verificando a automação…
           </div>
         )}
         {checks.map(c => (
-          <div key={c.label} className="flex items-start gap-2 bg-slate-950/50 px-3 py-2 rounded-lg border border-slate-800/50">
+          <div key={c.label} className="flex items-start gap-2 bg-slate-950/50 px-3 py-2.5 rounded-lg border border-slate-800/50">
             <div className="mt-0.5"><StateIcon state={c.state} /></div>
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-slate-200">{c.label}</p>
-              <p className="text-[11px] text-slate-400">{c.detail}</p>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-slate-100">
+                {c.label}
+                <span className={`ml-2 text-xs font-semibold ${c.state === 'ok' ? 'text-green-300' : c.state === 'warn' ? 'text-yellow-300' : c.state === 'fail' ? 'text-red-300' : 'text-slate-300'}`}>
+                  {STATE_LABEL[c.state]}
+                </span>
+              </p>
+              <p className="text-sm text-slate-300 leading-relaxed break-words">{c.detail}</p>
+              {c.action && c.state !== 'ok' && (
+                <Link to={c.action.to} className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-bold text-orange-300 hover:text-orange-200 hover:underline">
+                  {c.action.label} <ArrowRight aria-hidden="true" className="w-4 h-4" />
+                </Link>
+              )}
+              {c.tech && (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-200 min-h-[32px] flex items-center">Detalhes técnicos</summary>
+                  <p className="text-xs text-slate-400 break-words leading-relaxed">{c.tech}</p>
+                </details>
+              )}
             </div>
           </div>
         ))}

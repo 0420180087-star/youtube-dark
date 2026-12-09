@@ -13,52 +13,82 @@ import { copyText, getAutoPostWorkflowUrl, shortId } from '../services/projectId
 /** Estado "copiado!" por 1,5 s depois de copiar. */
 function useCopy(text: string) {
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const copy = async () => {
+    window.clearTimeout(timer.current);
     if (await copyText(text)) {
       setCopied(true);
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(false), 1500);
+      setCopyError(false);
+      timer.current = window.setTimeout(() => setCopied(false), 2500);
+    } else {
+      // Falha de clipboard nunca é silenciosa: mostra o erro por alguns segundos.
+      setCopied(false);
+      setCopyError(true);
+      timer.current = window.setTimeout(() => setCopyError(false), 5000);
     }
   };
-  return { copied, copy };
+  return { copied, copyError, copy };
 }
 
+/** Aviso visível + anunciado (live region) do resultado de copiar. */
+const CopyFeedback: React.FC<{ copied: boolean; copyError: boolean; className?: string }> = ({ copied, copyError, className = '' }) => (
+  <span role="status" aria-live="polite" className={className}>
+    {copied ? 'ID copiado' : copyError ? 'Não foi possível copiar o ID. Copie manualmente.' : ''}
+  </span>
+);
+
 /** Botão compacto (só ícone) que copia o ID. Não dispara cliques do elemento pai (ex.: links). */
-export const CopyIdButton: React.FC<{ id: string; className?: string }> = ({ id, className = '' }) => {
-  const { copied, copy } = useCopy(id);
+export const CopyIdButton: React.FC<{ id: string; className?: string; projectName?: string }> = ({ id, className = '', projectName }) => {
+  const { copied, copyError, copy } = useCopy(id);
+  // O aviso fica FORA do botão (live region dentro de botão pode não ser anunciada);
+  // ele é posicionado logo abaixo do canto onde o botão fica no card do projeto.
   return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        void copy();
-      }}
-      className={className}
-      title={copied ? 'ID copiado!' : 'Copiar ID do projeto (para execução forçada)'}
-      aria-label="Copiar ID do projeto"
-    >
-      {copied ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4" />}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          void copy();
+        }}
+        className={className}
+        title={copied ? 'ID copiado!' : copyError ? 'Não foi possível copiar o ID' : 'Copiar ID do projeto (para execução forçada)'}
+        aria-label={projectName ? `Copiar ID do projeto ${projectName}` : 'Copiar ID do projeto'}
+      >
+        {copied ? <Check aria-hidden="true" className="w-4 h-4 text-green-400" /> : <Copy aria-hidden="true" className="w-4 h-4" />}
+      </button>
+      {(copied || copyError) && (
+        <CopyFeedback
+          copied={copied}
+          copyError={copyError}
+          className={`absolute right-3 top-[4.25rem] z-30 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-semibold shadow-lg ${copyError ? 'border-red-500/40 bg-slate-950 text-red-300' : 'border-emerald-500/40 bg-slate-950 text-emerald-300'}`}
+        />
+      )}
+    </>
   );
 };
 
 /** Chip do cabeçalho do projeto: mostra o ID abreviado e copia o ID completo ao clicar. */
 export const ProjectIdChip: React.FC<{ id: string }> = ({ id }) => {
-  const { copied, copy } = useCopy(id);
+  const { copied, copyError, copy } = useCopy(id);
   return (
+    <>
     <button
       type="button"
       onClick={() => void copy()}
-      className="flex items-center gap-1.5 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 hover:border-orange-500/40 hover:text-orange-200 transition-colors"
+      className="flex min-h-[44px] items-center gap-1.5 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 hover:border-orange-500/40 hover:text-orange-200 transition-colors"
       title={copied ? 'ID copiado!' : `ID do projeto: ${id} — clique para copiar`}
       aria-label="Copiar ID do projeto"
     >
       <span className="font-mono">ID: {shortId(id)}</span>
-      {copied ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
+      {copied ? <Check aria-hidden="true" className="w-3.5 h-3.5 text-green-400" /> : <Copy aria-hidden="true" className="w-3.5 h-3.5" />}
     </button>
+    {(copied || copyError) && (
+      <CopyFeedback copied={copied} copyError={copyError} className={`text-xs font-semibold ${copyError ? 'text-red-300' : 'text-emerald-300'}`} />
+    )}
+    </>
   );
 };
 
@@ -67,7 +97,7 @@ export const ForceRunPanel: React.FC<{ projectId: string; workflowUrl?: string |
   projectId,
   workflowUrl,
 }) => {
-  const { copied, copy } = useCopy(projectId);
+  const { copied, copyError, copy } = useCopy(projectId);
   const url = workflowUrl === undefined ? getAutoPostWorkflowUrl() : workflowUrl;
 
   return (
@@ -76,28 +106,31 @@ export const ForceRunPanel: React.FC<{ projectId: string; workflowUrl?: string |
         <Zap className="w-5 h-5 text-orange-400" />
         Execução forçada (GitHub Actions)
       </h2>
-      <p className="text-sm text-slate-400">
+      <p className="text-sm text-slate-300">
         O robô verifica os projetos a cada 15 minutos e só gera vídeo quando chega a hora programada. Para gerar um
         vídeo <strong className="text-slate-200">agora</strong> deste projeto, use o ID abaixo no workflow{' '}
         <em>Auto Post Video</em>. A execução forçada ignora a programação (Auto-generate e próximo horário).
       </p>
 
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-xl border border-slate-800 bg-slate-950/60">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex-shrink-0">ID do projeto</span>
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex-shrink-0">ID do projeto</span>
         <code className="flex-1 min-w-0 text-sm text-orange-200 font-mono break-all select-all" data-testid="project-id">
           {projectId}
         </code>
         <button
           type="button"
           onClick={() => void copy()}
-          className="flex items-center justify-center gap-2 px-4 py-2 bg-orange-500/10 text-orange-300 hover:bg-orange-500/20 rounded-lg text-sm font-medium transition-colors flex-shrink-0"
+          className="flex min-h-[44px] items-center justify-center gap-2 px-4 py-2 bg-orange-500/10 text-orange-300 hover:bg-orange-500/20 rounded-lg text-sm font-medium transition-colors flex-shrink-0"
         >
-          {copied ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4" />}
+          {copied ? <Check aria-hidden="true" className="w-4 h-4 text-green-400" /> : <Copy aria-hidden="true" className="w-4 h-4" />}
           {copied ? 'Copiado!' : 'Copiar ID'}
         </button>
       </div>
+      {(copied || copyError) && (
+        <CopyFeedback copied={copied} copyError={copyError} className={`block text-sm font-semibold ${copyError ? 'text-red-300' : 'text-emerald-300'}`} />
+      )}
 
-      <ol className="list-decimal list-inside space-y-1.5 text-sm text-slate-400">
+      <ol className="list-decimal list-inside space-y-1.5 text-sm text-slate-300">
         <li>Copie o ID do projeto acima.</li>
         <li>
           {url ? (

@@ -65,7 +65,7 @@ describe('CopyIdButton', () => {
   it('copia o ID, mostra "copiado" e volta ao normal depois de 1,5 s', async () => {
     vi.useFakeTimers();
     render(<CopyIdButton id={ID} />);
-    const btn = screen.getByRole('button', { name: 'Copiar ID do projeto' });
+    const btn = screen.getByRole('button', { name: 'Copiar ID do projeto Crimes impressionantes da vida real' });
     expect(btn.getAttribute('title')).toMatch(/Copiar ID/);
 
     await act(async () => { fireEvent.click(btn); });
@@ -87,7 +87,7 @@ describe('CopyIdButton', () => {
 describe('ProjectIdChip', () => {
   it('mostra o ID abreviado e copia o ID COMPLETO', async () => {
     render(<ProjectIdChip id={ID} />);
-    const chip = screen.getByRole('button', { name: 'Copiar ID do projeto' });
+    const chip = screen.getByRole('button', { name: 'Copiar ID do projeto Crimes impressionantes da vida real' });
     expect(chip.textContent).toContain('ID: 68e2148b…a123a');
     expect(chip.getAttribute('title')).toContain(ID); // tooltip com o ID inteiro
     await act(async () => { fireEvent.click(chip); });
@@ -131,22 +131,23 @@ describe('ProjectCard — botão de copiar o ID', () => {
 
   it('copia o ID do projeto SEM navegar para a página do projeto', async () => {
     mount(vi.fn());
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copiar ID do projeto' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copiar ID do projeto Crimes impressionantes da vida real' })); });
     expect(writeText).toHaveBeenCalledWith(ID);
     expect(screen.getByTestId('path').textContent).toBe('/projects'); // não navegou
   });
 
-  it('o botão fica ao lado do Delete (right-14) e, sem Delete, no canto (right-3)', () => {
+  it('o botão de copiar fica no canto direito (right-3), separado do excluir à esquerda', () => {
     const { unmount } = mount(vi.fn());
-    expect(screen.getByRole('button', { name: 'Copiar ID do projeto' }).className).toContain('right-14');
+    expect(screen.getByRole('button', { name: 'Copiar ID do projeto Crimes impressionantes da vida real' }).className).toContain('right-3');
+    expect(screen.getByRole('button', { name: 'Excluir projeto Crimes impressionantes da vida real' }).className).toContain('left-3');
     unmount();
     mount();
-    expect(screen.getByRole('button', { name: 'Copiar ID do projeto' }).className).toContain('right-3');
+    expect(screen.getByRole('button', { name: 'Copiar ID do projeto Crimes impressionantes da vida real' }).className).toContain('right-3');
   });
 
   it('o card continua levando ao projeto e mantendo o botão de excluir', () => {
     mount(vi.fn());
     expect(screen.getByRole('link').getAttribute('href')).toBe(`/project/${ID}`);
-    expect(screen.getByTitle('Delete Niche')).toBeTruthy();
+    expect(screen.getByTitle('Excluir projeto Crimes impressionantes da vida real')).toBeTruthy();
   });
 });
