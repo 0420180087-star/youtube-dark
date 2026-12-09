@@ -8,6 +8,7 @@
     <meta name="description" content="DarkStream AI — Automação completa de criação e publicação de vídeos no YouTube com inteligência artificial." />
     <meta name="author" content="DarkStream AI" />
     <meta name="theme-color" content="#020617" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
 
     <!-- GitHub Pages SPA redirect restore -->
     <script>
@@ -17,9 +18,16 @@
         if (redirect) {
           sessionStorage.removeItem('spa_redirect');
           sessionStorage.removeItem('redirect');
-          if (redirect !== window.location.href) {
-            window.history.replaceState(null, null, redirect);
-          }
+          // SECURITY (revisão 2026-12-08): só restaurar destinos da mesma
+          // origem. Sem isso, qualquer valor gravado no sessionStorage
+          // (ex.: por um link malicioso que passe por aqui) viraria um
+          // open redirect via history.replaceState.
+          try {
+            var target = new URL(redirect, window.location.origin);
+            if (target.origin === window.location.origin && redirect !== window.location.href) {
+              window.history.replaceState(null, null, target.pathname + target.search + target.hash);
+            }
+          } catch (e) { /* destino inválido — ignora */ }
         }
       })();
     </script>
