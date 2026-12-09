@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useProjects, AutoPilotLogEntry } from '../context/ProjectContext';
 import { ProjectStatus } from '../types';
 import { STEP_LABELS } from '../services/automationService';
-import { supabase } from '../lib/supabaseClient';
+import { isProjectDataConfigured, listCloudAutopilotLogs } from '../services/projectDataService';
 import { AutomationHealth } from '../components/AutomationHealth';
 import { isUsableImageUrl } from '../services/projectSync';
 
@@ -167,28 +167,11 @@ const AutoPilotProjects: React.FC = () => {
   const isRunning = isAutoPilotRunning;
 
   useEffect(() => {
-    if (!supabase || projects.length === 0) return;
+    if (!isProjectDataConfigured() || projects.length === 0) return;
     const loadRemoteLogs = async () => {
       const ids = projects.map(p => p.id);
-      let response: any = await supabase
-        .from('autopilot_logs')
-        .select('project_id,status,message,step,video_title,elapsed_ms,runner,created_at')
-        .in('project_id', ids)
-        .order('created_at', { ascending: false })
-        .limit(50);
-      let data = response.data;
-      let error = response.error;
-
-      if (error && (error.message || '').includes('column')) {
-        const fallback = await supabase
-          .from('autopilot_logs')
-          .select('project_id,status,message,step,created_at')
-          .in('project_id', ids)
-          .order('created_at', { ascending: false })
-          .limit(50);
-        data = fallback.data as any;
-        error = fallback.error;
-      }
+      // Logs só dos projetos do dono, via Edge Function project-data.
+      const { data, error } = await listCloudAutopilotLogs(ids, 50);
 
       if (error || !data) return;
       setRemoteLogs(data.map((row: any) => {
