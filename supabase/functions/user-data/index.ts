@@ -76,7 +76,7 @@ serve(async (req) => {
     const email = await verifyGoogleToken(token)
     if (!email) return json({ error: 'Token do Google inválido ou expirado' }, 401, CORS)
 
-    const { action, project_id, gemini_api_keys, pexels_api_key, expected_email, github_token, github_repo } = await req.json()
+    const { action, project_id, gemini_api_keys, pexels_api_key, expected_email, github_token, github_repo, hermes_api_url, hermes_api_key } = await req.json()
 
     // Trava de segurança: o app informa o e-mail do login. Se o token for de
     // outra conta Google (ex.: a do canal do YouTube), recusa — antes isso
@@ -99,12 +99,13 @@ serve(async (req) => {
     if (action === 'get_settings') {
       const { data, error } = await admin
         .from('user_settings')
-        .select('gemini_api_keys, pexels_api_key, github_token, github_repo, updated_at')
+        .select('gemini_api_keys, pexels_api_key, github_token, github_repo, hermes_api_url, hermes_api_key, updated_at')
         .eq('user_email', email)
         .maybeSingle()
       if (error) return json({ error: error.message }, 500, CORS)
       const keys = data?.gemini_api_keys ?? []
       const ghToken = String(data?.github_token || '')
+      const hermesKey = String(data?.hermes_api_key || '')
       return json({
         email,
         count: keys.length,
@@ -114,6 +115,9 @@ serve(async (req) => {
         has_github_token: ghToken.length > 10,
         github_token_masked: ghToken ? `••••${ghToken.slice(-4)}` : null,
         github_repo: data?.github_repo ?? null,
+        has_hermes_key: hermesKey.length > 10,
+        hermes_key_masked: hermesKey ? `••••${hermesKey.slice(-4)}` : null,
+        hermes_api_url: data?.hermes_api_url ?? null,
       }, 200, CORS)
     }
 
@@ -208,6 +212,37 @@ serve(async (req) => {
       const { error } = await admin
         .from('user_settings')
         .update({ github_token: null, github_repo: null })
+        .eq('user_email', email)
+      if (error) return json({ error: error.message }, 500, CORS)
+      return json({ ok: true }, 200, CORS)
+    }
+
+    // ── Hermes (API local) ───────────────────────────────────────────────────
+    // A chave do API server do Hermes fica em user_settings (service_role) e
+    // nunca volta inteira para o navegador.
+    if (action === 'save_hermes_key') {
+      const url = String(hermes_api_url || '').trim().replace(/\/+$/, '')
+      const key = String(hermes_api_key || '').trim()
+      if (!/^https?:\/\/[^\s]+$/i.test(url) || url.length > 300) {
+        return json({ error: 'URL do Hermes inválida — use http://host:porta.' }, 400, CORS)
+      }
+      if (key.length < 10 || key.length > 500) {
+        return json({ error: 'Chave do Hermes vazia ou inválida.' }, 400, CORS)
+      }
+      const { error } = await admin.from('user_settings').upsert({
+        user_email: email,
+        hermes_api_url: url,
+        hermes_api_key: key,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_email' })
+      if (error) return json({ error: error.message }, 500, CORS)
+      return json({ ok: true, url, has_key: true, masked: `••••${key.slice(-4)}` }, 200, CORS)
+    }
+
+    if (action === 'clear_hermes_key') {
+      const { error } = await admin
+        .from('user_settings')
+        .update({ hermes_api_url: null, hermes_api_key: null })
         .eq('user_email', email)
       if (error) return json({ error: error.message }, 500, CORS)
       return json({ ok: true }, 200, CORS)
