@@ -30,7 +30,7 @@ const getGoogleToken = async (): Promise<string | null> => {
   }
 };
 
-const getAppEmail = async (): Promise<string> => {
+export const getAppEmail = async (): Promise<string> => {
   try {
     const p = await loadEncryptedJSON<{ email?: string }>('ds_user_profile');
     return (p?.email || '').trim().toLowerCase();

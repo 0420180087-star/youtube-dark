@@ -228,25 +228,15 @@ const cooldownKey = (key: string, err: any) => {
     void recordQuotaEvent(masked, reason, ms);
 };
 
-/** Grava o evento de cota no Supabase (best-effort, nunca lança). */
+/** Grava o evento de cota via Edge Function project-data (best-effort, nunca lança). */
 const recordQuotaEvent = async (keyMasked: string, reason: string, cooldownMs: number) => {
     try {
-        const { supabase } = await import('../lib/supabaseClient');
-        if (!supabase) return;
-        let email = '';
-        try {
-            const enc = localStorage.getItem('ds_user_profile');
-            if (enc) email = (JSON.parse(await decryptData(enc)).email || '').trim().toLowerCase();
-        } catch {}
-        await supabase.from('automation_quota_events').insert({
-            user_email: email || null,
-            runner: 'browser',
-            key_masked: keyMasked,
-            reason,
-            cooldown_ms: cooldownMs,
-        });
+        // Import dinâmico (como antes com o supabaseClient): observabilidade
+        // não pode criar ciclo nem quebrar o pipeline se a função falhar.
+        const { insertCloudQuotaEvent } = await import('./projectDataService');
+        await insertCloudQuotaEvent(keyMasked, reason, cooldownMs);
     } catch {
-        // Tabela ausente ou sem permissão — observabilidade não pode quebrar o pipeline.
+        // Edge Function ausente ou sem sessão — observabilidade não quebra o pipeline.
     }
 };
 

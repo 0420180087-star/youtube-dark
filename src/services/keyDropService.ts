@@ -6,16 +6,16 @@
  *  1. A automação (GitHub Actions) gera um par de chaves de criptografia e
  *     publica só a parte pública em `automation_heartbeat`.
  *  2. O navegador cifra { chaves, e-mail, token do login } com essa chave
- *     pública e grava o pacote cifrado em `autopilot_logs` (tabela que o app
- *     já consegue gravar — é por ela que os logs funcionam hoje).
+ *     pública e grava o pacote cifrado em `autopilot_logs` via Edge
+ *     Function project-data (autenticada; a tabela não aceita mais anon).
  *  3. Na próxima execução, a automação decifra, confere o e-mail com o Google
  *     e grava as chaves em `user_settings` (só ela tem acesso a essa tabela).
  *
  * Ninguém além da automação consegue ler as chaves: o pacote só abre com a
  * chave privada, que fica numa tabela inacessível ao navegador.
  */
-import { supabase } from '../lib/supabaseClient';
 import { getFreshLoginToken } from './userDataService';
+import { isProjectDataConfigured, getCloudHeartbeat, insertCloudKeyDrop } from './projectDataService';
 
 export const KEY_DROP_PROJECT_ID = '__keys__';
 const PUBLIC_KEY_ROW = 'runner_public_key';
@@ -37,14 +37,10 @@ export async function sendKeysToAutomation(
   geminiApiKeys: string[],
   pexelsApiKey: string | null,
 ): Promise<KeyDropResult> {
-  if (!supabase) return { ok: false, message: 'Sem conexão com a nuvem.' };
+  if (!isProjectDataConfigured()) return { ok: false, message: 'Sem conexão com a nuvem.' };
   const appEmail = email.trim().toLowerCase();
 
-  const { data: pk, error: pkErr } = await supabase
-    .from('automation_heartbeat')
-    .select('detail')
-    .eq('runner', PUBLIC_KEY_ROW)
-    .maybeSingle();
+  const { data: pk, error: pkErr } = await getCloudHeartbeat(PUBLIC_KEY_ROW);
   if (pkErr) return { ok: false, message: `Não foi possível ler a chave pública da automação: ${pkErr.message}` };
   if (!pk?.detail) {
     return {
@@ -78,14 +74,9 @@ export async function sendKeysToAutomation(
   const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, new TextEncoder().encode(payload));
   const wk = await subtle.encrypt({ name: 'RSA-OAEP' }, publicKey, await subtle.exportKey('raw', aesKey));
 
-  const { error } = await supabase.from('autopilot_logs').insert({
-    project_id: KEY_DROP_PROJECT_ID,
-    user_email: appEmail,
-    status: 'keys',
-    step: 'settings',
-    runner: 'browser-keys',
-    message: JSON.stringify({ v: 1, wk: toB64(wk), iv: toB64(iv), ct: toB64(ct) }),
-  });
+  const { error } = await insertCloudKeyDrop(
+    JSON.stringify({ v: 1, wk: toB64(wk), iv: toB64(iv), ct: toB64(ct) }),
+  );
   if (error) return { ok: false, message: `Falha ao enviar as chaves: ${error.message}` };
 
   return {
@@ -96,11 +87,7 @@ export async function sendKeysToAutomation(
 
 /** Último resultado registrado pela automação para este e-mail. */
 export async function getKeyDropStatus(email: string): Promise<{ detail: string; at: string } | null> {
-  if (!supabase) return null;
-  const { data } = await supabase
-    .from('automation_heartbeat')
-    .select('detail,last_seen_at')
-    .eq('runner', `keys:${email.trim().toLowerCase()}`)
-    .maybeSingle();
+  if (!isProjectDataConfigured()) return null;
+  const { data } = await getCloudHeartbeat(`keys:${email.trim().toLowerCase()}`);
   return data?.detail ? { detail: data.detail, at: data.last_seen_at } : null;
 }
