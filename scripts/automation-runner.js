@@ -367,9 +367,12 @@ async function consumeKeyDrops(privateKey) {
             headers: { Authorization: `Bearer ${payload.token}` }, signal: AbortSignal.timeout(15_000),
           });
           const expectedAud = YOUTUBE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || '';
-          if (audRes.ok && expectedAud) {
+          if (!expectedAud) throw new Error('GOOGLE_CLIENT_ID não configurado no runner — não é possível conferir a audiência do token');
+          if (audRes.ok) {
             const audInfo = await audRes.json().catch(() => ({}));
-            if (audInfo?.aud && audInfo.aud !== expectedAud) throw new Error('token emitido para outro app Google');
+            // Sem aud conferível não há prova: tokeninfo de token válido
+            // sempre traz a audiência.
+            if (audInfo?.aud !== expectedAud) throw new Error('token emitido para outro app Google');
           }
           const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
             headers: { Authorization: `Bearer ${payload.token}` }, signal: AbortSignal.timeout(15_000),
@@ -382,23 +385,22 @@ async function consumeKeyDrops(privateKey) {
             tokenExpired = true;
           }
         } catch (e) {
-          if (String(e.message).startsWith('token é da conta')) throw e;
+          const msg = String(e.message);
+          if (msg.startsWith('token é da conta') || msg.startsWith('token emitido para outro app') || msg.startsWith('GOOGLE_CLIENT_ID não configurado')) throw e;
           tokenExpired = true;
         }
       }
 
       if (!verified) {
-        // Sem prova válida (token expirou antes do cron rodar): só aceita se a
-        // conta ainda não tem nenhuma chave E é dona de algum projeto — nunca
-        // sobrescreve chaves existentes sem prova de identidade.
-        const { data: cur } = await supabase.from('user_settings').select('gemini_api_keys').eq('user_email', payloadEmail).maybeSingle();
-        const { data: owned } = await supabase.from('projects').select('id').eq('user_email', payloadEmail).limit(1);
-        const empty = !cur?.gemini_api_keys?.length;
-        if (!(empty && owned?.length)) {
-          throw new Error(tokenExpired
-            ? 'sessão do login expirou antes da automação rodar — em Configurações clique em "Entrar novamente e sincronizar" e salve de novo'
-            : 'pacote sem sessão de login — saia e entre de novo no app e salve');
-        }
+        // SECURITY (2026-12-09, PENDENTE 4): sem token válido e com audiência
+        // conferida o pacote é recusado SEMPRE — acabou o fallback de
+        // "primeiro cadastro", que aceitava chaves sem prova de identidade
+        // para contas sem chaves. Se o token expirou antes do cron, a pessoa
+        // entra de novo no app e salva outra vez (o pacote é apagado no
+        // finally e o status keys:<email> mostra o motivo).
+        throw new Error(tokenExpired
+          ? 'sessão do login expirou antes da automação rodar — em Configurações clique em "Entrar novamente e sincronizar" e salve de novo'
+          : 'pacote sem sessão de login — saia e entre de novo no app e salve');
       }
 
       if (!keys.length) throw new Error('pacote sem nenhuma chave Gemini válida');
@@ -411,7 +413,7 @@ async function consumeKeyDrops(privateKey) {
       }, { onConflict: 'user_email' });
       if (upErr) throw new Error(`gravação falhou: ${upErr.message}`);
 
-      log('🔑', `Chaves enviadas pelo app aplicadas para ${payloadEmail}: ${keys.length} Gemini${payload.pexels_api_key ? ' + Pexels' : ''}${verified ? '' : ' (primeiro cadastro)'}`);
+      log('🔑', `Chaves enviadas pelo app aplicadas para ${payloadEmail}: ${keys.length} Gemini${payload.pexels_api_key ? ' + Pexels' : ''}`);
       await reportKeyDrop(payloadEmail, `ok: ${keys.length} chave(s) Gemini aplicadas`);
     } catch (e) {
       log('⚠️', `Envio de chaves de ${rowEmail || '?'} recusado: ${e.message}`);
