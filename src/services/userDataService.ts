@@ -167,6 +167,10 @@ export interface CloudSettings {
   has_github_token?: boolean;
   github_token_masked?: string | null;
   github_repo?: string | null;
+  /** Hermes: chave do API server salva (nunca devolvida inteira). */
+  has_hermes_key?: boolean;
+  hermes_key_masked?: string | null;
+  hermes_api_url?: string | null;
 }
 
 export const getUserSettings = () => callUserData<CloudSettings>('get_settings');
@@ -186,6 +190,16 @@ export const saveGithubDispatch = (githubToken: string, githubRepo: string) =>
 
 export const clearGithubDispatch = () =>
   callUserData<{ ok: true }>('clear_github_dispatch');
+
+/** Salva a URL + chave do API server do Hermes (usada pelo agente local). */
+export const saveHermesKey = (hermesApiUrl: string, hermesApiKey: string) =>
+  callUserData<{ ok: true; url: string; has_key: boolean; masked: string }>('save_hermes_key', {
+    hermes_api_url: hermesApiUrl,
+    hermes_api_key: hermesApiKey,
+  });
+
+export const clearHermesKey = () =>
+  callUserData<{ ok: true }>('clear_hermes_key');
 
 /** Dispara o workflow agora (botão do painel), sem esperar o cron. */
 export const dispatchAutomationNow = () =>

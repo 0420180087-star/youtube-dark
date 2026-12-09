@@ -9,10 +9,10 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Activity, AlertTriangle, CheckCircle2, Clock, Github, Key, Loader2,
-  Play, RefreshCw, Shield, XCircle, Zap,
+  Activity, AlertTriangle, Bot, CheckCircle2, Clock, Github, Key, Loader2,
+  Play, RefreshCw, Shield, Trash2, XCircle, Zap,
 } from 'lucide-react';
-import { getUserSettings, saveGithubDispatch, dispatchAutomationNow } from '../services/userDataService';
+import { getUserSettings, saveGithubDispatch, dispatchAutomationNow, saveHermesKey, clearHermesKey } from '../services/userDataService';
 import { isProjectDataConfigured, getCloudHeartbeat, getCloudAutomationStatus } from '../services/projectDataService';
 
 const DEFAULT_REPO = '0420180087-star/youtube-dark';
@@ -70,6 +70,13 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
   const [ghMsg, setGhMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [dispatching, setDispatching] = useState(false);
 
+  const [hermesUrl, setHermesUrl] = useState('http://100.65.204.67:8642');
+  const [hermesKeyInput, setHermesKeyInput] = useState('');
+  const [hermesHasKey, setHermesHasKey] = useState(false);
+  const [hermesMasked, setHermesMasked] = useState<string | null>(null);
+  const [hermesSaving, setHermesSaving] = useState(false);
+  const [hermesMsg, setHermesMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   const refreshStatus = useCallback(async () => {
     if (!isProjectDataConfigured()) return;
     setLoadingStatus(true);
@@ -98,6 +105,9 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
       setGhHasToken(!!s.has_github_token);
       setGhMasked(s.github_token_masked || null);
       if (s.github_repo) setGhRepo(s.github_repo);
+      setHermesHasKey(!!s.has_hermes_key);
+      setHermesMasked(s.hermes_key_masked || null);
+      if (s.hermes_api_url) setHermesUrl(s.hermes_api_url);
     } catch {
       /* sem sessão — o painel mostra o aviso ao salvar */
     }
@@ -210,6 +220,44 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
       setGhMsg({ ok: false, text: String(e?.message || e) });
     } finally {
       setDispatching(false);
+    }
+  };
+
+  // ── Hermes (API local) ────────────────────────────────────────────────────
+  const handleSaveHermes = async () => {
+    const url = hermesUrl.trim();
+    const key = hermesKeyInput.trim();
+    if (!url || !key) {
+      setHermesMsg({ ok: false, text: 'Informe a URL e a chave do Hermes.' });
+      return;
+    }
+    setHermesSaving(true);
+    setHermesMsg(null);
+    try {
+      const r = await saveHermesKey(url, key);
+      setHermesHasKey(true);
+      setHermesMasked(r.masked || null);
+      setHermesKeyInput('');
+      setHermesMsg({ ok: true, text: `Chave salva ${r.masked || ''} para ${r.url}. O agente local passa a usá-la ao iniciar.` });
+    } catch (e: any) {
+      setHermesMsg({ ok: false, text: String(e?.message || e) });
+    } finally {
+      setHermesSaving(false);
+    }
+  };
+
+  const handleClearHermes = async () => {
+    setHermesSaving(true);
+    setHermesMsg(null);
+    try {
+      await clearHermesKey();
+      setHermesHasKey(false);
+      setHermesMasked(null);
+      setHermesMsg({ ok: true, text: 'Chave do Hermes removida.' });
+    } catch (e: any) {
+      setHermesMsg({ ok: false, text: String(e?.message || e) });
+    } finally {
+      setHermesSaving(false);
     }
   };
 
@@ -436,6 +484,68 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
             Como criar o token: GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens →
             Only select repositories: <span className="font-mono">youtube-dark</span> → Permissions → Actions:
             <strong className="text-slate-300"> Read and write</strong> → Generate token.
+          </p>
+        </div>
+
+        {/* 4. Hermes (API local) */}
+        <div className="pt-5 border-t border-slate-800">
+          <h3 className="text-sm font-bold text-slate-300 flex items-center gap-2 mb-1">
+            <Bot className="w-4 h-4 text-slate-300" /> Hermes (API local)
+          </h3>
+          <p className="text-[11px] text-slate-500 mb-3">
+            Chave do API server do Hermes (compatível com OpenAI). Fica salva mascarada na nuvem e é lida pelo agente
+            local ao iniciar — assim você não precisa colar de novo.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+            <input
+              type="text"
+              value={hermesUrl}
+              onChange={(e) => setHermesUrl(e.target.value)}
+              placeholder="http://host:8642"
+              className="px-3 py-2 border border-slate-700 rounded-lg bg-slate-950 text-slate-300 text-sm font-mono focus:outline-none focus:border-orange-500"
+            />
+            <input
+              type="password"
+              value={hermesKeyInput}
+              onChange={(e) => setHermesKeyInput(e.target.value)}
+              placeholder={hermesHasKey ? `Chave salva ${hermesMasked || ''} — cole outra para trocar` : 'sk-hermes...'}
+              className="px-3 py-2 border border-slate-700 rounded-lg bg-slate-950 text-slate-300 text-sm font-mono focus:outline-none focus:border-orange-500"
+            />
+            <button
+              onClick={handleSaveHermes}
+              disabled={hermesSaving || !hermesKeyInput.trim()}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700 font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {hermesSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />} Salvar chave
+            </button>
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {chip(hermesHasKey ? 'ok' : 'warn', hermesHasKey ? `chave salva ${hermesMasked || ''}` : 'sem chave do Hermes')}
+            {hermesHasKey && (
+              <button
+                onClick={handleClearHermes}
+                disabled={hermesSaving}
+                className="text-[11px] px-2.5 py-1 rounded border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Remover
+              </button>
+            )}
+          </div>
+
+          {hermesMsg && (
+            <p className={`mt-3 text-xs rounded-lg p-3 border ${hermesMsg.ok
+              ? 'text-emerald-300 bg-emerald-500/5 border-emerald-500/20'
+              : 'text-red-300 bg-red-500/5 border-red-500/20'}`}>
+              {hermesMsg.text}
+            </p>
+          )}
+
+          <p className="mt-3 text-[10px] text-slate-500 leading-relaxed">
+            Endpoint: <span className="font-mono">{hermesUrl}/v1/chat/completions</span> (o worker chama
+            <span className="font-mono"> {hermesUrl}/health</span> para confirmar). O servidor do Hermes recusa chamadas
+            vindas do navegador (CORS/Origin), então o teste real é feito pelo agente local, não pelo painel.
           </p>
         </div>
       </div>

@@ -102,6 +102,12 @@ function detectLocalAgent() {
 
 const LOCAL_AGENT = detectLocalAgent();
 
+// Hermes: preenchido em main() a partir do painel (agent_config) ou do ambiente.
+const HERMES = {
+  url: (process.env.HERMES_API_URL || '').replace(/\/+$/, ''),
+  key: (process.env.HERMES_API_KEY || '').trim(),
+};
+
 // Ferramentas locais que o agente pode usar (Hermes Studio / Blender).
 const USER_HOME = process.env.USERPROFILE || '';
 const LOCAL_APP = process.env.LOCALAPPDATA || '';
@@ -325,6 +331,8 @@ function runCommand(command, jobDir, outFile) {
         ...process.env,
         DSK_JOB_DIR: jobDir,
         DSK_OUT: outFile,
+        HERMES_API_URL: HERMES.url || process.env.HERMES_API_URL || '',
+        HERMES_API_KEY: HERMES.key || process.env.HERMES_API_KEY || '',
         PATH: FFMPEG_DIR ? FFMPEG_DIR + path.delimiter + (process.env.PATH || '') : process.env.PATH,
       },
       stdio: 'inherit',
@@ -487,6 +495,29 @@ async function main() {
   const agent = me.agent || {};
   log('Conectado como', agent.name || '(sem nome)', '(' + agent.kind + ')', '-', agent.user_email);
   log('Agente local:', LOCAL_AGENT.kind ? LOCAL_AGENT.kind + ' -> ' + LOCAL_AGENT.command : 'nenhum encontrado (modo assistido)');
+
+  // Chave do Hermes salva no painel (user_settings, via agent_config).
+  try {
+    const cfg = await api('agent_config');
+    if (cfg && cfg.hermes_api_url) HERMES.url = String(cfg.hermes_api_url).replace(/\/+$/, '');
+    if (cfg && cfg.hermes_api_key) HERMES.key = String(cfg.hermes_api_key);
+    if (HERMES.key) {
+      log('Hermes configurado:', HERMES.url || '(sem url)');
+      try {
+        const health = await fetch(HERMES.url + '/health', {
+          headers: { Authorization: 'Bearer ' + HERMES.key },
+          signal: AbortSignal.timeout(8000),
+        });
+        log('Hermes /health:', health.status);
+      } catch (err) {
+        log('Hermes indisponivel:', err.message);
+      }
+    } else {
+      log('Hermes sem chave salva no painel.');
+    }
+  } catch (err) {
+    log('agent_config indisponivel:', err.message);
+  }
 
   process.on('SIGINT', () => {
     log('Encerrando worker.');
