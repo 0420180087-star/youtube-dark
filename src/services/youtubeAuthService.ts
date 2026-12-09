@@ -2,6 +2,7 @@
  * youtubeAuthService — wrapper around the Supabase Edge Function `refresh-token`.
  * Centralises the fetch + headers + error handling used by AuthContext.
  */
+import { loadEncryptedString } from './securityService';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -37,6 +38,22 @@ export const callRefreshToken = async (
     return result.accessToken;
 };
 
+/**
+ * Token do login (ou do canal) já guardado neste navegador, para provar à
+ * Edge Function refresh-token que quem pede a renovação é o dono da conta.
+ * Sem ele a função recusa (ver supabase/functions/refresh-token).
+ * Carregado aqui — e não via userDataService — para não criar import
+ * circular (userDataService importa deste arquivo).
+ */
+const loadProofToken = async (): Promise<string | null> => {
+  try {
+    return (await loadEncryptedString(LOGIN_TOKEN_STORAGE_KEY))
+      || (await loadEncryptedString(ACCESS_TOKEN_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+};
+
 export const callRefreshTokenFull = async (
     projectId: string,
     userEmail: string | null | undefined,
@@ -49,13 +66,14 @@ export const callRefreshTokenFull = async (
         return { accessToken: null, needsReconnect: false, errorMessage: 'Usuário sem e-mail. Faça login novamente.' };
     }
     try {
+        const googleToken = await loadProofToken();
         const res = await fetch(`${SUPABASE_URL}/functions/v1/refresh-token`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${SUPABASE_ANON}`,
             },
-            body: JSON.stringify({ project_id: projectId, user_email: userEmail, client_id: clientId }),
+            body: JSON.stringify({ project_id: projectId, user_email: userEmail, client_id: clientId, google_token: googleToken }),
         });
 
         const data = await res.json().catch(() => ({}));
@@ -80,11 +98,16 @@ export const callRefreshTokenFull = async (
 /**
  * Lightweight Google tokeninfo check. Returns true if the access token is
  * still valid. Used to decide whether to restore a cached token at boot.
+ *
+ * SECURITY (revisão 2026-12-08): o token vai no cabeçalho Authorization,
+ * nunca na query string (?access_token=...). Na URL ele vazava para logs
+ * de servidor/proxy, histórico do navegador e cabeçalho Referer.
  */
 export const isAccessTokenValid = async (token: string): Promise<boolean> => {
     try {
         const res = await fetch(
-            `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(token)}`,
+            'https://www.googleapis.com/oauth2/v3/tokeninfo',
+            { headers: { Authorization: `Bearer ${token}` } },
         );
         return res.ok;
     } catch {
