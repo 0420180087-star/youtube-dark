@@ -15,8 +15,9 @@ const OAuthCallback = React.lazy(() => import('./pages/OAuthCallback').then(modu
 const NotFound = React.lazy(() => import('./pages/NotFound'));
 
 const PageLoader = () => (
-  <div className="h-full w-full flex items-center justify-center text-slate-500">
-    <Loader2 className="w-8 h-8 animate-spin text-orange-500" />
+  <div role="status" aria-live="polite" className="h-full w-full flex flex-col items-center justify-center gap-3 py-16 text-slate-400">
+    <Loader2 aria-hidden="true" className="w-8 h-8 animate-spin text-orange-500" />
+    <span className="text-sm">Carregando…</span>
   </div>
 );
 

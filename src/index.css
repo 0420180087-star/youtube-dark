@@ -103,3 +103,28 @@ All colors MUST be HSL.
     @apply bg-background text-foreground;
   }
 }
+
+@layer base {
+  html { scroll-behavior: smooth; }
+  body { line-height: 1.55; text-rendering: optimizeLegibility; }
+  /* Foco visível consistente para navegação por teclado */
+  :focus-visible {
+    outline: 2px solid rgb(249 115 22);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  ::selection { background: rgb(249 115 22 / 0.35); color: #fff7ed; }
+  /* Scrollbar discreta (a classe já era usada nas telas, mas não existia) */
+  .custom-scrollbar { scrollbar-width: thin; scrollbar-color: rgb(51 65 85) transparent; }
+  .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+  .custom-scrollbar::-webkit-scrollbar-thumb { background: rgb(51 65 85); border-radius: 999px; }
+  .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
