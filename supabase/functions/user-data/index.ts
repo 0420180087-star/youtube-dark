@@ -19,7 +19,10 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 const getCorsHeaders = (req: Request) => {
   const origin = req.headers.get('origin') ?? ''
   const allowed = Deno.env.get('ALLOWED_ORIGIN') ?? ''
-  const allowOrigin = !allowed || allowed === '*' ? '*'
+  // SECURITY (revisão 2026-12-08): sem ALLOWED_ORIGIN configurado, NÃO
+  // liberar '*'. Ver exchange-code para o motivo.
+  const allowOrigin = !allowed ? 'null'
+    : allowed === '*' ? 'null'
     : origin === allowed ? origin
     : 'null'
   return {
@@ -30,18 +33,31 @@ const getCorsHeaders = (req: Request) => {
 }
 
 const json = (body: unknown, status: number, CORS: Record<string, string>) =>
-  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
 
 /** Valida o access_token do Google e devolve o e-mail verificado. */
 async function verifyGoogleToken(token: string): Promise<string | null> {
   try {
+    // SECURITY (revisão 2026-12-08): conferir a audiência do token. O
+    // userinfo aceita QUALQUER token Google com escopo de perfil — inclusive
+    // um emitido para outro app. O tokeninfo devolve o `aud` (client_id
+    // para o qual o token foi emitido); ele tem que ser o deste app.
+    const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/tokeninfo', {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!infoRes.ok) return null
+    const info = await infoRes.json()
+    const expectedAud = Deno.env.get('GOOGLE_CLIENT_ID') || ''
+    if (expectedAud && info?.aud && info.aud !== expectedAud) return null
+    if (info?.email) return String(info.email).trim().toLowerCase()
     const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(10_000),
     })
     if (!res.ok) return null
-    const info = await res.json()
-    const email = String(info?.email || '').trim().toLowerCase()
+    const me = await res.json()
+    const email = String(me?.email || '').trim().toLowerCase()
     return email || null
   } catch {
     return null
@@ -105,9 +121,22 @@ serve(async (req) => {
       if (!Array.isArray(gemini_api_keys)) {
         return json({ error: 'gemini_api_keys deve ser uma lista' }, 400, CORS)
       }
+      // Validação mínima: chaves Gemini têm formato conhecido e há um teto
+      // de quantidade/tamanho — evita gravar lixo (ou payloads enormes) no
+      // banco a partir de uma chamada autenticada.
+      if (gemini_api_keys.length > 20) {
+        return json({ error: 'Máximo de 20 chaves Gemini.' }, 400, CORS)
+      }
+      const cleanKeys = gemini_api_keys.map((k: unknown) => String(k || '').trim()).filter(Boolean)
+      if (cleanKeys.some((k: string) => k.length < 20 || k.length > 200)) {
+        return json({ error: 'Chave Gemini com tamanho inválido.' }, 400, CORS)
+      }
+      if (pexels_api_key && String(pexels_api_key).length > 200) {
+        return json({ error: 'Chave Pexels com tamanho inválido.' }, 400, CORS)
+      }
       const { error } = await admin.from('user_settings').upsert({
         user_email: email,
-        gemini_api_keys,
+        gemini_api_keys: cleanKeys,
         pexels_api_key: pexels_api_key || null,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'user_email' })
