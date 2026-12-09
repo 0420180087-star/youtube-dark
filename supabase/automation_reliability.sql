@@ -21,9 +21,13 @@ alter table public.autopilot_logs
   add column if not exists elapsed_ms integer,
   add column if not exists runner text;
 
-grant select, insert, update, delete on public.user_profiles to anon, authenticated;
+-- SECURITY (2026-12-09, PENDENTE 1): este arquivo roda DEPOIS do db push em
+-- todo deploy — ele NÃO pode reabrir o que a migration 008 fechou.
+-- projects/user_profiles/autopilot_logs só via service_role (Edge Function
+-- project-data valida o token do Google e filtra pelo dono).
+revoke all on public.user_profiles from anon, authenticated;
 grant all on public.user_profiles to service_role;
-grant select, insert, update, delete on public.projects to anon, authenticated;
+revoke all on public.projects from anon, authenticated;
 grant all on public.projects to service_role;
 -- SECURITY (revisão 2026-12-08): project_auth (refresh tokens do YouTube) e
 -- user_settings (chaves Gemini/Pexels, token do GitHub) NUNCA podem ser
@@ -31,10 +35,35 @@ grant all on public.projects to service_role;
 -- (Edge Functions e runner). O arquivo antigo concedia CRUD total ao anon.
 revoke all on public.project_auth from anon, authenticated;
 grant all on public.project_auth to service_role;
-grant select, insert, update, delete on public.autopilot_logs to anon, authenticated;
+revoke all on public.autopilot_logs from anon, authenticated;
 grant all on public.autopilot_logs to service_role;
+-- Heartbeat/cota idem (guardado: em banco novo as tabelas podem não existir
+-- ainda neste arquivo; o bootstrap.sql as cria já com revoke).
+do $$
+begin
+  if to_regclass('public.automation_heartbeat') is not null then
+    execute 'alter table public.automation_heartbeat enable row level security';
+    execute 'drop policy if exists "automation_heartbeat: app managed rows" on public.automation_heartbeat';
+    execute 'revoke all on public.automation_heartbeat from anon, authenticated';
+    execute 'grant all on public.automation_heartbeat to service_role';
+  end if;
+  if to_regclass('public.automation_quota_events') is not null then
+    execute 'alter table public.automation_quota_events enable row level security';
+    execute 'drop policy if exists "automation_quota_events: app managed rows" on public.automation_quota_events';
+    execute 'revoke all on public.automation_quota_events from anon, authenticated';
+    execute 'grant all on public.automation_quota_events to service_role';
+  end if;
+end;
+$$;
 revoke all on public.user_settings from anon, authenticated;
 grant all on public.user_settings to service_role;
+
+drop policy if exists "projects: app managed rows" on public.projects;
+drop policy if exists "user_profiles: app managed rows" on public.user_profiles;
+drop policy if exists "autopilot_logs: app managed rows" on public.autopilot_logs;
+alter table public.projects enable row level security;
+alter table public.user_profiles enable row level security;
+alter table public.autopilot_logs enable row level security;
 
 create index if not exists idx_projects_user_email on public.projects(user_email);
 create index if not exists idx_projects_updated_at on public.projects(updated_at desc);
@@ -84,5 +113,7 @@ begin
 end;
 $$;
 
-grant execute on function public.acquire_autopilot_lock(text, text, int) to anon, authenticated, service_role;
-grant execute on function public.release_autopilot_lock(text) to anon, authenticated, service_role;
+revoke all on function public.acquire_autopilot_lock(text, text, int) from public, anon, authenticated;
+revoke all on function public.release_autopilot_lock(text) from public, anon, authenticated;
+grant execute on function public.acquire_autopilot_lock(text, text, int) to service_role;
+grant execute on function public.release_autopilot_lock(text) to service_role;

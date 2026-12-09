@@ -139,10 +139,13 @@ alter table user_settings
 
 
 -- ─────────────────────────────────────────────────────────────────────────
--- 2. RLS — política permissiva ("app managed rows")
+-- 2. RLS — lockdown (SECURITY 2026-12-09, PENDENTE 1)
 -- Este app usa Google OAuth próprio, NÃO Supabase Auth (auth.uid() é sempre
--- NULL). O isolamento real acontece via .eq('user_email', email) no código
--- do frontend. RLS aqui é apenas uma camada extra, não o filtro principal.
+-- NULL), então o PostgREST não consegue filtrar por usuário. A correção é o
+-- navegador NÃO acessar as tabelas: projects/user_profiles/autopilot_logs
+-- (e heartbeat/cota) só via Edge Function project-data, que valida o token
+-- do Google e filtra pelo e-mail verificado com service_role. Sem policy
+-- permissiva e com REVOKE para anon/authenticated (migration 008).
 -- ─────────────────────────────────────────────────────────────────────────
 
 alter table user_profiles  enable row level security;
@@ -155,7 +158,7 @@ drop policy if exists "user_profiles: acesso proprio"  on user_profiles;
 drop policy if exists "user_profiles: own row only"    on user_profiles;
 drop policy if exists "user_profiles: own row"          on user_profiles;
 drop policy if exists "user_profiles: app managed rows" on user_profiles;
-create policy "user_profiles: app managed rows" on user_profiles for all using (true) with check (true);
+-- user_profiles: sem policy (só service_role via project-data).
 
 -- project_auth guarda refresh tokens do YouTube: acesso APENAS via service_role
 -- (Edge Functions exchange-code / refresh-token / user-data).
@@ -168,13 +171,13 @@ drop policy if exists "projects: acesso por email"  on projects;
 drop policy if exists "projects: own rows only"     on projects;
 drop policy if exists "projects: own rows"          on projects;
 drop policy if exists "projects: app managed rows"  on projects;
-create policy "projects: app managed rows" on projects for all using (true) with check (true);
+-- projects: sem policy (só service_role via project-data/runner).
 
 drop policy if exists "autopilot_logs: acesso por email"      on autopilot_logs;
 drop policy if exists "autopilot_logs: own project logs"      on autopilot_logs;
 drop policy if exists "autopilot_logs: own projects only"     on autopilot_logs;
 drop policy if exists "autopilot_logs: app managed rows"      on autopilot_logs;
-create policy "autopilot_logs: app managed rows" on autopilot_logs for all using (true) with check (true);
+-- autopilot_logs: sem policy (só service_role via project-data/runner).
 
 -- user_settings guarda chaves de API: acesso APENAS via service_role
 -- (Edge Function user-data e runner do GitHub Actions).
@@ -186,21 +189,20 @@ alter table automation_heartbeat    enable row level security;
 alter table automation_quota_events enable row level security;
 
 drop policy if exists "automation_heartbeat: app managed rows" on automation_heartbeat;
-create policy "automation_heartbeat: app managed rows" on automation_heartbeat for all using (true) with check (true);
+-- automation_heartbeat: sem policy (leitura do painel via project-data).
 
 drop policy if exists "automation_quota_events: app managed rows" on automation_quota_events;
-create policy "automation_quota_events: app managed rows" on automation_quota_events for all using (true) with check (true);
+-- automation_quota_events: sem policy (painel via project-data).
 
--- GRANTs — necessários pois as policies acima liberam para anon/authenticated
--- (dívida técnica registrada: projects/autopilot_logs/user_profiles seguem permissivos)
-grant select, insert, update, delete on public.user_profiles  to anon, authenticated;
-grant select, insert, update, delete on public.projects       to anon, authenticated;
-grant select, insert, update, delete on public.autopilot_logs to anon, authenticated;
-grant select on public.automation_heartbeat    to anon, authenticated;
-grant select, insert on public.automation_quota_events to anon, authenticated;
-grant usage, select on sequence public.automation_quota_events_id_seq to anon, authenticated;
-
--- Revoke explícito: tokens do YouTube e chaves de API nunca pela chave anon.
+-- Revoke explícito: NENHUMA tabela do app é acessível com a chave anon
+-- (pública). Tokens/chaves via user-data; projetos/perfis/logs/heartbeat/
+-- cota via project-data; runner via service_role.
+revoke all on public.user_profiles           from anon, authenticated;
+revoke all on public.projects                from anon, authenticated;
+revoke all on public.autopilot_logs          from anon, authenticated;
+revoke all on public.automation_heartbeat    from anon, authenticated;
+revoke all on public.automation_quota_events from anon, authenticated;
+revoke all on sequence public.automation_quota_events_id_seq from anon, authenticated;
 revoke all on public.project_auth  from anon, authenticated;
 revoke all on public.user_settings from anon, authenticated;
 grant all on public.user_profiles  to service_role;
@@ -217,8 +219,8 @@ grant usage, select on sequence public.automation_quota_events_id_seq to service
 -- 3. FUNÇÕES AUXILIARES
 -- ─────────────────────────────────────────────────────────────────────────
 
--- Usada pelo frontend (supabaseClient.ts) — hoje é só "melhor esforço",
--- não bloqueia nada, mas evita warnings no console se não existir.
+-- Legada: o frontend não chama mais (não provava identidade). Mantida só
+-- para reaplicações antigas não quebrarem; execute revogado abaixo.
 create or replace function set_session_email(p_email text)
 returns void language plpgsql as $$
 begin
@@ -230,6 +232,9 @@ create or replace function requesting_user_email()
 returns text language sql stable as $$
   select nullif(current_setting('request.user_email', true), '')
 $$;
+
+revoke all on function public.set_session_email(text) from public, anon, authenticated;
+grant execute on function public.set_session_email(text) to service_role;
 
 create or replace function touch_updated_at()
 returns trigger language plpgsql as $$
@@ -289,8 +294,12 @@ begin
 end;
 $$;
 
-grant execute on function public.acquire_autopilot_lock(text, text, int) to anon, authenticated, service_role;
-grant execute on function public.release_autopilot_lock(text)            to anon, authenticated, service_role;
+-- Lock só via service_role: a Edge Function project-data confere o dono
+-- antes de chamar; o runner já usa service_role.
+revoke all on function public.acquire_autopilot_lock(text, text, int) from public, anon, authenticated;
+revoke all on function public.release_autopilot_lock(text)            from public, anon, authenticated;
+grant execute on function public.acquire_autopilot_lock(text, text, int) to service_role;
+grant execute on function public.release_autopilot_lock(text)            to service_role;
 
 -- ─────────────────────────────────────────────────────────────────────────
 -- 5. ÍNDICES
