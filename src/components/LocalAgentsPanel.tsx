@@ -126,7 +126,6 @@ export const LocalAgentsPanel: React.FC = () => {
   const [projectId, setProjectId] = useState('');
   const [videoId, setVideoId] = useState('');
   const [stage, setStage] = useState<AgentJobStage>('full');
-  const [preferredKind, setPreferredKind] = useState<AgentKind>('opencode');
   const [queueing, setQueueing] = useState(false);
   const [queueMsg, setQueueMsg] = useState('');
 
@@ -218,6 +217,7 @@ export const LocalAgentsPanel: React.FC = () => {
           visual_pacing: project.visualPacing || null,
           visual_source_mix: project.visualSourceMix || null,
           generation_priority: project.generationPriority || null,
+          hermes_model: project.hermesModel || null,
           audio_style: project.audioStyle || null,
           auto_generate_shorts: project.autoGenerateShorts ?? null,
         },
@@ -250,10 +250,12 @@ export const LocalAgentsPanel: React.FC = () => {
         projectId: project.id,
         videoId: video.id,
         stage,
-        preferredKind,
+        // Sem restricao de tipo: qualquer agente seu atende, na ordem de
+        // prioridade definida em Configuracoes.
+        preferredKind: null,
         payload,
       });
-      setQueueMsg('Job ' + job.id.slice(0, 8) + ' enfileirado para ' + kindLabel(preferredKind) + '.');
+      setQueueMsg('Job ' + job.id.slice(0, 8) + ' enfileirado. O proximo agente livre atende, na ordem de prioridade.');
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -486,15 +488,6 @@ export const LocalAgentsPanel: React.FC = () => {
             >
               {(Object.keys(STAGE_LABEL) as AgentJobStage[]).map((s) => (
                 <option key={s} value={s}>{STAGE_LABEL[s]}</option>
-              ))}
-            </select>
-            <select
-              value={preferredKind}
-              onChange={(e) => setPreferredKind(e.target.value as AgentKind)}
-              className="px-3 py-2.5 border border-slate-700 rounded-lg bg-slate-950 text-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
-            >
-              {(Object.keys(AGENT_KIND_LABELS) as AgentKind[]).map((k) => (
-                <option key={k} value={k}>Para: {AGENT_KIND_LABELS[k]}</option>
               ))}
             </select>
           </div>

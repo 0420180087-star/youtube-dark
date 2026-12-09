@@ -127,7 +127,7 @@ serve(async (req) => {
       if (action === 'agent_config') {
         const { data } = await admin
           .from('user_settings')
-          .select('hermes_api_url, hermes_api_key, opencode_api_key, agent_priority, github_repo')
+          .select('*')
           .eq('user_email', userEmail)
           .maybeSingle()
         return json({
@@ -137,10 +137,40 @@ serve(async (req) => {
           agent_priority: Array.isArray(data?.agent_priority) && data.agent_priority.length
             ? data.agent_priority
             : ['opencode', 'hermes'],
+          hermes_model: data?.hermes_model || null,
           has_hermes_key: !!data?.hermes_api_key,
           has_opencode_key: !!data?.opencode_api_key,
           github_repo: data?.github_repo || null,
         }, 200, CORS)
+      }
+
+      // Lista de modelos que o Hermes oferece nesta máquina. Só o worker
+      // alcança a API local, então ele publica e o painel consome.
+      if (action === 'agent_report_models') {
+        const raw = Array.isArray(body.sources) ? body.sources : []
+        const clean = raw
+          .slice(0, 20)
+          .map((s: any) => ({
+            provider: String(s?.provider || '').trim().slice(0, 60),
+            models: Array.isArray(s?.models)
+              ? s.models
+                  .map((m: unknown) => String(m || '').trim().slice(0, 160))
+                  .filter(Boolean)
+                  .slice(0, 500)
+              : [],
+          }))
+          .filter((s: { provider: string; models: string[] }) => s.provider && s.models.length)
+        const { error } = await admin.from('user_settings').upsert({
+          user_email: userEmail,
+          hermes_model_catalog: {
+            sources: clean,
+            updated_at: new Date().toISOString(),
+            reported_by: agentId,
+          },
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'user_email' })
+        if (error) return json({ error: error.message }, 500, CORS)
+        return json({ ok: true, providers: clean.length, models: clean.reduce((n: number, s: { models: string[] }) => n + s.models.length, 0) }, 200, CORS)
       }
 
       if (action === 'agent_claim') {

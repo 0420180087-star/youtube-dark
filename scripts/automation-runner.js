@@ -2081,6 +2081,7 @@ function buildAgentVideoPayload(data, video, script, metadata, format) {
       visual_pacing: data.visualPacing || null,
       visual_source_mix: data.visualSourceMix || null,
       generation_priority: data.generationPriority || null,
+      hermes_model: data.hermesModel || null,
       audio_style: data.audioStyle || null,
       resolved_audio: audio,
       auto_generate_shorts: data.autoGenerateShorts ?? null,
@@ -2290,6 +2291,8 @@ function buildAgentThumbnailPayload(data, videoId, videoTitle, script) {
       language: data.language || 'pt-BR',
       default_tone: data.defaultTone || null,
       format: data.defaultFormat || null,
+      generation_priority: data.generationPriority || null,
+      hermes_model: data.hermesModel || null,
     },
     video: {
       id: videoId,

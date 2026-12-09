@@ -8,6 +8,7 @@ import { generateVoiceover, decodeAudioData, generateVideoIdeas, VideoIdea } fro
 import { AUDIO_STYLES, GENERATION_PROVIDER_LABELS } from '../services/generationPreferences';
 import { calculateNextRunTime } from '../services/automationService';
 import { isUsableImageUrl } from '../services/projectSync';
+import { getHermesModels, type HermesModelSource } from '../services/userDataService';
 import { ProjectIdChip, ForceRunPanel } from '../components/ProjectIdTools';
 import { 
     ArrowLeft, Film, Clock, FileText, Mic, Image as ImageIcon, 
@@ -115,6 +116,9 @@ export const ProjectHub: React.FC = () => {
   const [editVideoProvider, setEditVideoProvider] = useState<GenerationProvider>(videoProviderChoice(project));
   const [editAudioProvider, setEditAudioProvider] = useState<GenerationProvider>(project?.generationPriority?.audio ?? 'auto');
   const [editAudioStyle, setEditAudioStyle] = useState<AudioStyleId>(project?.audioStyle ?? 'project');
+  // Modelo do Hermes para este projeto ("provider|modelo"). Vazio = padrão do painel.
+  const [editHermesModel, setEditHermesModel] = useState<string>(project?.hermesModel ?? '');
+  const [hermesModelSources, setHermesModelSources] = useState<HermesModelSource[]>([]);
   
   // Schedule Edit State
   const [editFreq, setEditFreq] = useState(project?.scheduleSettings?.frequencyDays || 1);
@@ -151,12 +155,22 @@ export const ProjectHub: React.FC = () => {
     setEditVideoProvider(videoProviderChoice(project));
     setEditAudioProvider(project.generationPriority?.audio ?? 'auto');
     setEditAudioStyle(project.audioStyle ?? 'project');
+    setEditHermesModel(project.hermesModel ?? '');
     setEditFreq(project.scheduleSettings?.frequencyDays || 1);
     setEditTimeStart(project.scheduleSettings?.timeWindowStart || '13:00');
     setEditTimeEnd(project.scheduleSettings?.timeWindowEnd || '15:00');
     setEditAutoGenerate(project.scheduleSettings?.autoGenerate || false);
     setEditAutoShorts(project.autoGenerateShorts || false);
   }, [project?.id]); // Only re-sync when project ID changes (not on every render)
+
+  // Modelos do Hermes disponíveis nesta maquina (o worker publica no painel).
+  useEffect(() => {
+    let alive = true;
+    getHermesModels()
+      .then((r) => { if (alive) setHermesModelSources(r.sources || []); })
+      .catch(() => { /* sem sessao — o seletor fica so com o padrao */ });
+    return () => { alive = false; };
+  }, []);
 
   // Detect unsaved changes: compare current edit state to what's in the project.
   // This drives both the save-button badge and the beforeunload guard.
@@ -180,6 +194,7 @@ export const ProjectHub: React.FC = () => {
       editVideoProvider !== videoProviderChoice(project) ||
       editAudioProvider !== (project.generationPriority?.audio ?? 'auto') ||
       editAudioStyle !== (project.audioStyle ?? 'project') ||
+      editHermesModel !== (project.hermesModel ?? '') ||
       editFreq !== (project.scheduleSettings?.frequencyDays || 1) ||
       editTimeStart !== (project.scheduleSettings?.timeWindowStart || '13:00') ||
       editTimeEnd !== (project.scheduleSettings?.timeWindowEnd || '15:00') ||
@@ -371,6 +386,7 @@ export const ProjectHub: React.FC = () => {
                 audio: editAudioProvider,
             },
             audioStyle: editAudioStyle,
+            hermesModel: editHermesModel || null,
             scheduleSettings: nextScheduleSettings
         };
         updateProject(project.id, updates);
@@ -1465,6 +1481,42 @@ export const ProjectHub: React.FC = () => {
                                     Com <span className="text-slate-300">Vídeo + thumbnail</span> em OpenCode/Hermes, o agente gera as imagens, monta o vídeo e a capa; a descrição com SEO e a publicação continuam no Gemini/plataforma.
                                     Precisa do worker rodando no seu PC. Sem agente online, o vídeo usa o padrão na hora — nada fica parado.
                                 </p>
+
+                                {/* Modelo do Hermes especifico deste projeto */}
+                                <div className="space-y-2 rounded-lg border border-slate-800/60 bg-slate-900/40 p-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <label className="text-xs text-slate-500">Modelo do Hermes neste projeto</label>
+                                        <span className="text-[10px] text-slate-500">
+                                            {hermesModelSources.length
+                                                ? hermesModelSources.reduce((n, s) => n + s.models.length, 0) + ' modelos disponíveis'
+                                                : 'lista ainda não publicada pelo worker'}
+                                        </span>
+                                    </div>
+                                    <select
+                                        value={editHermesModel}
+                                        onChange={(e) => setEditHermesModel(e.target.value)}
+                                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300 font-mono focus:outline-none focus:border-orange-500"
+                                    >
+                                        <option value="">Padrão do painel (Configurações → Hermes)</option>
+                                        {hermesModelSources.map((source, i) => (
+                                            <optgroup
+                                                key={source.provider}
+                                                label={source.provider.startsWith('custom:') ? 'local ' + (i + 1) : source.provider}
+                                            >
+                                                {source.models.map((model) => (
+                                                    <option key={source.provider + '|' + model} value={source.provider + '|' + model}>
+                                                        {model}
+                                                    </option>
+                                                ))}
+                                            </optgroup>
+                                        ))}
+                                    </select>
+                                    <p className="text-[10px] text-slate-500 leading-tight">
+                                        Só vale quando alguma etapa estiver em <span className="text-slate-300">Hermes</span>.
+                                        O worker chama o Hermes com <span className="font-mono">-m modelo --provider provedor</span>;
+                                        se ele falhar, cai para o próximo agente da prioridade.
+                                    </p>
+                                </div>
 
                                 <div className="space-y-2 pt-2 border-t border-slate-800/50">
                                     <label className="text-xs text-slate-500">Estilo do áudio (voz + trilha)</label>

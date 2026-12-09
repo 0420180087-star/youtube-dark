@@ -79,7 +79,7 @@ serve(async (req) => {
     const email = await verifyGoogleToken(token)
     if (!email) return json({ error: 'Token do Google inválido ou expirado' }, 401, CORS)
 
-    const { action, project_id, gemini_api_keys, pexels_api_key, expected_email, github_token, github_repo, hermes_api_url, hermes_api_key, opencode_api_key, agent_priority } = await req.json()
+    const { action, project_id, gemini_api_keys, pexels_api_key, expected_email, github_token, github_repo, hermes_api_url, hermes_api_key, opencode_api_key, agent_priority, hermes_model } = await req.json()
 
     // Trava de segurança: o app informa o e-mail do login. Se o token for de
     // outra conta Google (ex.: a do canal do YouTube), recusa — antes isso
@@ -100,9 +100,11 @@ serve(async (req) => {
     )
 
     if (action === 'get_settings') {
+      // select('*') de proposito: colunas novas (hermes_model, catalogo) nao
+      // podem quebrar o painel se o ALTER ainda nao rodou no projeto.
       const { data, error } = await admin
         .from('user_settings')
-        .select('gemini_api_keys, pexels_api_key, github_token, github_repo, hermes_api_url, hermes_api_key, opencode_api_key, agent_priority, updated_at')
+        .select('*')
         .eq('user_email', email)
         .maybeSingle()
       if (error) return json({ error: error.message }, 500, CORS)
@@ -127,6 +129,8 @@ serve(async (req) => {
         agent_priority: Array.isArray(data?.agent_priority) && data.agent_priority.length
           ? data.agent_priority
           : ['opencode', 'hermes'],
+        hermes_model: data?.hermes_model ?? null,
+        hermes_models_updated_at: data?.hermes_model_catalog?.updated_at ?? null,
       }, 200, CORS)
     }
 
@@ -297,6 +301,38 @@ serve(async (req) => {
       }, { onConflict: 'user_email' })
       if (error) return json({ error: error.message }, 500, CORS)
       return json({ ok: true, agent_priority: unique }, 200, CORS)
+    }
+
+    // ── Modelos do Hermes ────────────────────────────────────────────────────
+    // A lista vem do worker (o Hermes roda no PC dele: o Supabase não alcança
+    // http://100.x:8642). Aqui só devolvemos o que ele publicou.
+    if (action === 'hermes_models') {
+      const { data, error } = await admin
+        .from('user_settings')
+        .select('*')
+        .eq('user_email', email)
+        .maybeSingle()
+      if (error) return json({ error: error.message }, 500, CORS)
+      const catalog = data?.hermes_model_catalog || {}
+      return json({
+        sources: Array.isArray(catalog.sources) ? catalog.sources : [],
+        updated_at: catalog.updated_at ?? null,
+        default_model: data?.hermes_model ?? null,
+      }, 200, CORS)
+    }
+
+    if (action === 'save_hermes_model') {
+      const value = hermes_model == null ? '' : String(hermes_model).trim()
+      if (value && !/^[A-Za-z0-9_.:@\/#+~\-]{1,140}\|[A-Za-z0-9_.:@\/#+~\-]{1,160}$/.test(value)) {
+        return json({ error: 'Modelo inválido — use o formato provedor|modelo.' }, 400, CORS)
+      }
+      const { error } = await admin.from('user_settings').upsert({
+        user_email: email,
+        hermes_model: value || null,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_email' })
+      if (error) return json({ error: error.message }, 500, CORS)
+      return json({ ok: true, hermes_model: value || null }, 200, CORS)
     }
 
     // Dispara o workflow agora, sem esperar o cron. Usado pelo botão

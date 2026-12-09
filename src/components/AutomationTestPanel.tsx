@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import {
   getUserSettings, saveGithubDispatch, dispatchAutomationNow, saveHermesKey, clearHermesKey,
-  saveOpencodeKey, clearOpencodeKey, saveAgentPriority, type AgentKind,
+  saveOpencodeKey, clearOpencodeKey, saveAgentPriority, getHermesModels, saveHermesModel,
+  type AgentKind, type HermesModelSource,
 } from '../services/userDataService';
 import { isProjectDataConfigured, getCloudHeartbeat, getCloudAutomationStatus } from '../services/projectDataService';
 
@@ -94,6 +95,12 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
   const [prioritySaving, setPrioritySaving] = useState(false);
   const [priorityMsg, setPriorityMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const [hermesModel, setHermesModel] = useState<string>('');
+  const [hermesCatalog, setHermesCatalog] = useState<HermesModelSource[]>([]);
+  const [hermesCatalogAt, setHermesCatalogAt] = useState<string | null>(null);
+  const [hermesModelSaving, setHermesModelSaving] = useState(false);
+  const [hermesModelMsg, setHermesModelMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   const refreshStatus = useCallback(async () => {
     if (!isProjectDataConfigured()) return;
     setLoadingStatus(true);
@@ -135,10 +142,22 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
     }
   }, []);
 
+  const loadHermesCatalog = useCallback(async () => {
+    try {
+      const r = await getHermesModels();
+      setHermesCatalog(r.sources || []);
+      setHermesCatalogAt(r.updated_at || null);
+      setHermesModel(r.default_model || '');
+    } catch {
+      /* sem sessão — a lista aparece depois que o worker publicar */
+    }
+  }, []);
+
   useEffect(() => {
     refreshStatus();
     loadGithubConfig();
-  }, [refreshStatus, loadGithubConfig]);
+    loadHermesCatalog();
+  }, [refreshStatus, loadGithubConfig, loadHermesCatalog]);
 
   // ── Chave Gemini ──────────────────────────────────────────────────────────
   const handleSaveKey = async () => {
@@ -346,6 +365,26 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
     const next = [...priority];
     [next[index], next[target]] = [next[target], next[index]];
     persistPriority(next);
+  };
+
+  // ── Modelo padrão do Hermes ───────────────────────────────────────────────
+  const handleSaveHermesModel = async (value: string) => {
+    setHermesModelSaving(true);
+    setHermesModelMsg(null);
+    try {
+      const r = await saveHermesModel(value || null);
+      setHermesModel(r.hermes_model || '');
+      setHermesModelMsg({
+        ok: true,
+        text: r.hermes_model
+          ? 'Modelo padrão salvo: ' + r.hermes_model + '. Projetos sem modelo próprio usam esse.'
+          : 'Modelo padrão removido — o Hermes usa o modelo configurado no próprio Hermes.',
+      });
+    } catch (e: any) {
+      setHermesModelMsg({ ok: false, text: String(e?.message || e) });
+    } finally {
+      setHermesModelSaving(false);
+    }
   };
 
   // ── Render helpers ────────────────────────────────────────────────────────
@@ -628,6 +667,68 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
               {hermesMsg.text}
             </p>
           )}
+
+          {/* Modelo padrao do Hermes (a lista e publicada pelo worker) */}
+          <div className="mt-4 pt-3 border-t border-slate-800/70 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-[11px] text-slate-400">Modelo padrão do Hermes</label>
+              <span className="text-[10px] text-slate-500">
+                {hermesCatalog.length
+                  ? hermesCatalog.reduce((n, s) => n + s.models.length, 0) + ' modelos em ' + hermesCatalog.length + ' provedores' +
+                    (hermesCatalogAt ? ' · atualizado ' + new Date(hermesCatalogAt).toLocaleString('pt-BR') : '')
+                  : 'lista ainda não publicada — o worker publica ao iniciar'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2">
+              <select
+                value={hermesModel}
+                onChange={(e) => setHermesModel(e.target.value)}
+                className="px-3 py-2 border border-slate-700 rounded-lg bg-slate-950 text-slate-300 text-sm font-mono focus:outline-none focus:border-orange-500"
+              >
+                <option value="">Padrão do Hermes (o que estiver configurado nele)</option>
+                {hermesCatalog.map((source, i) => (
+                  <optgroup
+                    key={source.provider}
+                    label={source.provider.startsWith('custom:') ? 'local ' + (i + 1) : source.provider}
+                  >
+                    {source.models.map((model) => (
+                      <option key={source.provider + '|' + model} value={source.provider + '|' + model}>
+                        {model}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <button
+                onClick={() => handleSaveHermesModel(hermesModel)}
+                disabled={hermesModelSaving}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700 font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {hermesModelSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />} Salvar modelo
+              </button>
+              <button
+                onClick={() => void loadHermesCatalog()}
+                title="Recarregar a lista publicada pelo worker"
+                className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-slate-300 rounded-lg border border-slate-700 flex items-center justify-center"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            </div>
+
+            {hermesModelMsg && (
+              <p className={`text-xs rounded-lg p-3 border ${hermesModelMsg.ok
+                ? 'text-emerald-300 bg-emerald-500/5 border-emerald-500/20'
+                : 'text-red-300 bg-red-500/5 border-red-500/20'}`}>
+                {hermesModelMsg.text}
+              </p>
+            )}
+
+            <p className="text-[10px] text-slate-500 leading-relaxed">
+              Cada projeto pode escolher um modelo próprio (aba de configurações do projeto). Sem escolha no projeto,
+              vale este padrão. O worker chama o Hermes com <span className="font-mono">-m modelo --provider provedor</span>.
+            </p>
+          </div>
 
           <p className="mt-3 text-[10px] text-slate-500 leading-relaxed">
             Endpoint: <span className="font-mono">{hermesUrl}/v1/chat/completions</span> (o worker chama
