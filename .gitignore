@@ -7,6 +7,15 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# SECURITY (revisão 2026-12-08): o .gitignore antigo NÃO ignorava `.env`
+# (só `*.local`). Um `.env` com chaves reais poderia ser commitado por
+# acidente. Ignorar todos os arquivos de ambiente, exceto o exemplo.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
 node_modules
 dist
 dist-ssr
