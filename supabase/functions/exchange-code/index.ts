@@ -3,7 +3,12 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 const getCorsHeaders = (req: Request) => {
   const origin = req.headers.get('origin') ?? ''
   const allowed = Deno.env.get('ALLOWED_ORIGIN') ?? ''
-  const allowOrigin = !allowed || allowed === '*' ? '*'
+  // SECURITY (revisão 2026-12-08): sem ALLOWED_ORIGIN configurado, NÃO
+  // liberar '*' — qualquer site poderia chamar a função com a chave anon
+  // (pública) e trocar códigos OAuth. O deploy define ALLOWED_ORIGIN com a
+  // origem do GitHub Pages; sem ele, a função só atende chamadas sem Origin.
+  const allowOrigin = !allowed ? 'null'
+    : allowed === '*' ? 'null'
     : origin === allowed ? origin
     : 'null'
 
@@ -11,6 +16,25 @@ const getCorsHeaders = (req: Request) => {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  }
+}
+
+// O redirect_uri tem que ser o callback do próprio app — nunca aceitar um
+// redirect_uri arbitrário enviado pelo navegador, ou um código roubado
+// poderia ser trocado com um redirect controlado pelo atacante.
+const isValidRedirectUri = (redirectUri: string): boolean => {
+  try {
+    const url = new URL(redirectUri)
+    const allowed = Deno.env.get('ALLOWED_ORIGIN') ?? ''
+    if (url.pathname !== '/oauth/callback' && !url.pathname.endsWith('/oauth/callback')) return false
+    if (allowed) {
+      const allowedUrl = new URL(allowed)
+      return url.origin === allowedUrl.origin
+    }
+    // Sem ALLOWED_ORIGIN (dev local): só localhost.
+    return url.hostname === 'localhost' || url.hostname === '127.0.0.1'
+  } catch {
+    return false
   }
 }
 
@@ -28,6 +52,13 @@ serve(async (req) => {
     if (!code || !redirect_uri || !project_id || !user_email) {
       return new Response(
         JSON.stringify({ error: 'Parâmetros obrigatórios ausentes' }),
+        { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    if (!isValidRedirectUri(String(redirect_uri))) {
+      return new Response(
+        JSON.stringify({ error: 'redirect_uri inválido para este app' }),
         { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } }
       )
     }
@@ -61,6 +92,31 @@ serve(async (req) => {
       return new Response(
         JSON.stringify({ error: tokens.error_description || 'Falha na troca de tokens' }),
         { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    // SECURITY (revisão 2026-12-08): provar que o código pertence a quem
+    // diz ser. Sem isso, qualquer pessoa com um código OAuth próprio podia
+    // gravar o refresh_token DELA no projeto de OUTRA pessoa (bastava
+    // informar o project_id/user_email da vítima) e sequestrar o canal.
+    // O e-mail do token recém-trocado tem que ser o user_email informado.
+    let tokenEmail = ''
+    try {
+      const meRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${tokens.access_token}` },
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (meRes.ok) {
+        const me = await meRes.json()
+        tokenEmail = String(me?.email || '').trim().toLowerCase()
+      }
+    } catch {
+      tokenEmail = ''
+    }
+    if (!tokenEmail || tokenEmail !== String(user_email).trim().toLowerCase()) {
+      return new Response(
+        JSON.stringify({ error: 'O código OAuth não pertence a este usuário.' }),
+        { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } }
       )
     }
 
@@ -140,7 +196,7 @@ serve(async (req) => {
 
     return new Response(
       JSON.stringify({ access_token: tokens.access_token, expires_at: expiresAt, channel }),
-      { headers: { ...CORS, 'Content-Type': 'application/json' } }
+      { headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
     )
 
   } catch (err) {
