@@ -93,6 +93,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         //      marca a flag para a UI exibir o aviso uma única vez
         //   3. Se falhar por rede, restaura o token cacheado se ainda for válido
         //
+        // SECURITY (revisão 2026-12-08): a Edge Function refresh-token agora
+        // exige prova de identidade (google_token). Antes de pedir a
+        // renovação, tenta renovar em silêncio o token do login (GIS,
+        // sem prompt) para que a prova exista e esteja válida. Se não der,
+        // a chamada abaixo ainda tenta com o token guardado; se ele estiver
+        // vencido, a função recusa e caímos no fluxo de token cacheado /
+        // aviso de reconexão que já existia.
+        try {
+          const { renewGoogleToken } = await import('../services/userDataService');
+          await renewGoogleToken(false, profile.email);
+        } catch { /* segue com o token guardado */ }
+
         let freshTokenSet = false;
         if (profile?.email) {
           const result = await callRefreshTokenFull('', profile.email, clientId || undefined);
