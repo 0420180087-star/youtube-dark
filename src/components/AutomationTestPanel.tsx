@@ -12,8 +12,8 @@ import {
   Activity, AlertTriangle, CheckCircle2, Clock, Github, Key, Loader2,
   Play, RefreshCw, Shield, XCircle, Zap,
 } from 'lucide-react';
-import { supabase } from '../lib/supabaseClient';
 import { getUserSettings, saveGithubDispatch, dispatchAutomationNow } from '../services/userDataService';
+import { isProjectDataConfigured, getCloudHeartbeat, getCloudAutomationStatus } from '../services/projectDataService';
 
 const DEFAULT_REPO = '0420180087-star/youtube-dark';
 const TEST_MODELS = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'];
@@ -71,29 +71,20 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
   const [dispatching, setDispatching] = useState(false);
 
   const refreshStatus = useCallback(async () => {
-    if (!supabase) return;
+    if (!isProjectDataConfigured()) return;
     setLoadingStatus(true);
     try {
-      const [hb, logs, proj] = await Promise.all([
-        supabase.from('automation_heartbeat').select('last_seen_at, detail').eq('runner', 'github-actions').maybeSingle(),
-        supabase.from('autopilot_logs').select('created_at, step, status, message').order('created_at', { ascending: false }).limit(5),
-        supabase.from('projects').select('autopilot_locked_until, data').limit(1).maybeSingle(),
+      // Heartbeat, logs e lock/vídeo só do dono, via Edge Function.
+      const [hb, auto] = await Promise.all([
+        getCloudHeartbeat('github-actions'),
+        getCloudAutomationStatus(),
       ]);
-      const data: any = proj.data?.data || {};
-      const video = Array.isArray(data.videos) && data.videos.length
-        ? {
-            id: String(data.videos[0].id || ''),
-            status: String(data.videos[0].status || ''),
-            retryCount: data.videos[0].retryCount,
-            lastError: data.videos[0].lastError ? String(data.videos[0].lastError) : '',
-          }
-        : null;
       setStatus({
         heartbeatAt: hb.data?.last_seen_at || null,
         heartbeatDetail: hb.data?.detail || null,
-        lock: proj.data?.autopilot_locked_until || null,
-        logs: (logs.data || []) as AutoStatus['logs'],
-        video,
+        lock: auto.data?.lock || null,
+        logs: (auto.data?.logs || []) as AutoStatus['logs'],
+        video: auto.data?.video || null,
         loadedAt: new Date().toISOString(),
       });
     } finally {

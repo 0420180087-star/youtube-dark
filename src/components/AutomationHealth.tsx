@@ -10,7 +10,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, XCircle, AlertTriangle, Loader2, Stethoscope, RefreshCw } from 'lucide-react';
-import { supabase } from '../lib/supabaseClient';
+import { isProjectDataConfigured, getProjectDataHealth, listCloudQuotaEvents, getCloudHeartbeat } from '../services/projectDataService';
 import { useAuth } from '../context/AuthContext';
 import { useProjects } from '../context/ProjectContext';
 import { getUserSettings, getProjectAuthStatuses, renewGoogleToken } from '../services/userDataService';
@@ -25,14 +25,10 @@ interface Check {
   detail: string;
 }
 
-// Só tabelas legíveis pelo navegador. project_auth e user_settings são
-// restritas ao service_role (contêm tokens/chaves) e são verificadas via
-// Edge Function user-data nos checks 2 e 3.
-const REQUIRED_TABLES = [
-  'projects',
-  'autopilot_logs',
-  'automation_heartbeat',
-] as const;
+// Nenhuma tabela é legível pelo navegador com a chave anon (projects,
+// user_profiles e autopilot_logs entraram no lockdown da migration 008;
+// project_auth/user_settings já eram restritas). O schema é verificado via
+// Edge Function project-data (ação health) e as chaves/canais via user-data.
 
 const StateIcon: React.FC<{ state: State }> = ({ state }) => {
   if (state === 'checking') return <Loader2 className="w-4 h-4 text-slate-500 animate-spin flex-shrink-0" />;
@@ -51,39 +47,41 @@ export const AutomationHealth: React.FC = () => {
     setIsChecking(true);
     const result: Check[] = [];
 
-    if (!supabase) {
+    if (!isProjectDataConfigured()) {
       setChecks([{
         label: 'Supabase',
         state: 'fail',
-        detail: 'VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY ausentes no build. A automação headless não funciona sem isso.',
+        detail: 'VITE_SUPABASE_URL ausente no build. A automação headless não funciona sem isso.',
       }]);
       setIsChecking(false);
       return;
     }
 
-    // 1. Schema
-    const missing: string[] = [];
-    for (const table of REQUIRED_TABLES) {
-      const { error } = await supabase.from(table).select('*').limit(1);
-      const msg = (error?.message || '').toLowerCase();
-      if (error && (msg.includes('does not exist') || msg.includes('permission denied'))) {
-        missing.push(table);
-      }
+    // 1. Schema — via Edge Function project-data (o navegador não lê mais
+    // as tabelas direto; o probe de lock roda no servidor, sem lock real).
+    try {
+      const health = await getProjectDataHealth();
+      const missing = Object.entries(health.tables).filter(([, ok]) => !ok).map(([name]) => name);
+      if (!health.lock_function) missing.push('acquire_autopilot_lock()');
+      result.push({
+        label: 'Schema do banco',
+        state: missing.length === 0 ? 'ok' : 'fail',
+        detail: missing.length === 0
+          ? 'Todas as tabelas e funções necessárias existem.'
+          : `Faltando: ${missing.join(', ')}. Execute supabase/bootstrap.sql no SQL Editor e confira o deploy.`,
+      });
+    } catch (e: any) {
+      // Função ainda não deployada / sessão expirada: aviso claro, sem travar.
+      const msg = String(e?.message || e);
+      const sessionExpired = /401|Token do Google|Sessão de login/i.test(msg);
+      result.push({
+        label: 'Schema do banco',
+        state: 'warn',
+        detail: sessionExpired
+          ? 'Não foi possível verificar o schema: sessão de login do app expirada. Clique em "Entrar novamente e sincronizar" em Configurações.'
+          : `Não foi possível verificar o schema via project-data (${msg}). Se o deploy acabou de subir, aguarde a Edge Function project-data ser publicada.`,
+      });
     }
-    const { error: rpcError } = await supabase.rpc('acquire_autopilot_lock', {
-      p_project_id: '__health_probe__',
-      p_locked_by: 'health-check',
-      p_lock_minutes: 1,
-    });
-    if (rpcError) missing.push('acquire_autopilot_lock()');
-
-    result.push({
-      label: 'Schema do banco',
-      state: missing.length === 0 ? 'ok' : 'fail',
-      detail: missing.length === 0
-        ? 'Todas as tabelas e funções necessárias existem.'
-        : `Faltando: ${missing.join(', ')}. Execute supabase/bootstrap.sql no SQL Editor.`,
-    });
 
     // 1b. Sessão de login — o token do Google do APP (não confundir com o do
     // canal). Se venceu, as leituras/gravações de chaves falham com 401 mesmo
@@ -145,19 +143,13 @@ export const AutomationHealth: React.FC = () => {
     // (getKeysStatusSummary) só reflete ESTA aba, então não serve para o painel.
     if (user?.email) {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-      const { data: quota, error: quotaError } = await supabase
-        .from('automation_quota_events')
-        .select('runner, key_masked, reason, cooldown_ms, created_at')
-        .eq('user_email', user.email.trim().toLowerCase())
-        .gte('created_at', since)
-        .order('created_at', { ascending: false })
-        .limit(50);
+      const { data: quota, error: quotaError } = await listCloudQuotaEvents(since, 50);
 
       if (quotaError) {
         result.push({
           label: 'Cota Gemini',
           state: 'warn',
-          detail: `Não foi possível ler automation_quota_events: ${quotaError.message}. Execute supabase/bootstrap.sql no SQL Editor.`,
+          detail: `Não foi possível ler os eventos de cota: ${quotaError.message}. Confira o deploy da Edge Function project-data.`,
         });
       } else if (!quota?.length) {
         result.push({
@@ -208,11 +200,7 @@ export const AutomationHealth: React.FC = () => {
     }
 
     // 4. Heartbeat do runner headless
-    const { data: hb } = await supabase
-      .from('automation_heartbeat')
-      .select('last_seen_at, detail')
-      .eq('runner', 'github-actions')
-      .maybeSingle();
+    const { data: hb } = await getCloudHeartbeat('github-actions');
 
     if (!hb?.last_seen_at) {
       result.push({
