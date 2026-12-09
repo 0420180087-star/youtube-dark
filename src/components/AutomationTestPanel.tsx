@@ -152,10 +152,13 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
     for (const model of TEST_MODELS) {
       try {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            // SECURITY (revisão 2026-12-08): a chave vai no cabeçalho
+            // x-goog-api-key, nunca na query string (?key=...), onde ela
+            // vazava para logs, histórico e Referer.
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
             body: JSON.stringify({
               contents: [{ parts: [{ text: 'Responda apenas: OK' }] }],
               generationConfig: { maxOutputTokens: 8, temperature: 0 },
