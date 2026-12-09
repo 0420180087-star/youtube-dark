@@ -139,6 +139,8 @@ alter table user_settings
   add column if not exists hermes_api_key  text,
   add column if not exists opencode_api_key text,
   add column if not exists agent_priority  text[] default '{opencode,hermes}',
+  add column if not exists hermes_model    text,
+  add column if not exists hermes_model_catalog jsonb,
   add column if not exists updated_at      timestamptz default now();
 
 

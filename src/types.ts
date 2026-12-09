@@ -229,6 +229,12 @@ export interface Project {
 
   /** Prioridade de geracao por etapa. Ausente = 'auto' (padrao da plataforma). */
   generationPriority?: GenerationPriority;
+  /**
+   * Modelo do Hermes para este projeto, no formato "provider|modelo"
+   * (ex.: "gemini|gemini-2.5-pro"). Ausente = usa o padrao do painel.
+   * So vale quando alguma etapa estiver em Hermes.
+   */
+  hermesModel?: string | null;
   /** Preset de voz/trilha. Ausente ou 'project' = usa defaultVoice/defaultTone. */
   audioStyle?: AudioStyleId;
 

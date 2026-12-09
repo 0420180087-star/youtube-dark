@@ -176,9 +176,25 @@ export interface CloudSettings {
   opencode_key_masked?: string | null;
   /** Ordem de fallback dos agentes locais (ex.: ['opencode','hermes']). */
   agent_priority?: AgentKind[];
+  /** Modelo padrao do Hermes ("provider|modelo") salvo no painel. */
+  hermes_model?: string | null;
+  /** Quando o worker publicou a lista de modelos do Hermes. */
+  hermes_models_updated_at?: string | null;
 }
 
 export type AgentKind = 'opencode' | 'hermes';
+
+/** Modelos que o worker encontrou no Hermes (agrupados por provedor). */
+export interface HermesModelSource {
+  provider: string;
+  models: string[];
+}
+
+export interface HermesModelCatalog {
+  sources: HermesModelSource[];
+  updated_at: string | null;
+  default_model: string | null;
+}
 
 export const getUserSettings = () => callUserData<CloudSettings>('get_settings');
 
@@ -221,6 +237,19 @@ export const clearOpencodeKey = () =>
 export const saveAgentPriority = (agentPriority: AgentKind[]) =>
   callUserData<{ ok: true; agent_priority: AgentKind[] }>('save_agent_priority', {
     agent_priority: agentPriority,
+  });
+
+/**
+ * Modelos que o worker viu no Hermes (provedor + lista). O Hermes roda no PC,
+ * então o Supabase não alcança a API dele: quem publica a lista é o worker.
+ */
+export const getHermesModels = () =>
+  callUserData<HermesModelCatalog>('hermes_models');
+
+/** Modelo padrão do Hermes, formato "provider|modelo". */
+export const saveHermesModel = (hermesModel: string | null) =>
+  callUserData<{ ok: true; hermes_model: string | null }>('save_hermes_model', {
+    hermes_model: hermesModel,
   });
 
 /** Dispara o workflow agora (botão do painel), sem esperar o cron. */

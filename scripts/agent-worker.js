@@ -99,9 +99,25 @@ function findHermes() {
 
 const AGENT_BINS = { opencode: findOpencode(), hermes: findHermes() };
 const AGENT_LABEL = { opencode: 'OpenCode', hermes: 'Hermes' };
+
+/** "provedor|modelo" -> { provider, model } (o Hermes usa -m e --provider). */
+function parseModelSpec(spec) {
+  const raw = String(spec || '').trim();
+  if (!raw) return { provider: '', model: '' };
+  const at = raw.indexOf('|');
+  if (at < 0) return { provider: '', model: raw };
+  return { provider: raw.slice(0, at).trim(), model: raw.slice(at + 1).trim() };
+}
+
 const AGENT_COMMANDS = {
   opencode: (bin) => '"' + bin + '" run --auto "' + AGENT_PROMPT + '"',
-  hermes: (bin) => '"' + bin + '" -z "' + AGENT_PROMPT + '" --yolo',
+  hermes: (bin, modelSpec) => {
+    const { provider, model } = parseModelSpec(modelSpec);
+    let flags = '';
+    if (model) flags += ' -m "' + model.replace(/"/g, '') + '"';
+    if (provider) flags += ' --provider "' + provider.replace(/"/g, '') + '"';
+    return '"' + bin + '" -z "' + AGENT_PROMPT + '" --yolo' + flags;
+  },
 };
 
 // Ordem de prioridade escolhida no painel (default: OpenCode -> Hermes).
@@ -116,23 +132,53 @@ const KEYS = {
 const HERMES = {
   url: (process.env.HERMES_API_URL || '').replace(/\/+$/, ''),
   key: KEYS.hermes,
+  /** Modelo padrao ("provedor|modelo") salvo no painel. */
+  model: (process.env.HERMES_MODEL || '').trim(),
 };
 
 /**
  * Fila de agentes: prioridade do painel filtrada pelos que existem na maquina.
  * O job tenta o primeiro; se falhar (ou nao gerar o arquivo), cai no proximo.
+ * modelSpec vale so para o Hermes e vem do projeto (hermes_model).
+ * preferredOrder vem da escolha do projeto ("quem gera a midia" por etapa).
  */
-function buildAgentChain() {
+function buildAgentChain(modelSpec, preferredOrder) {
   if (RENDER_CMD) return [{ kind: 'custom', label: 'comando personalizado', command: RENDER_CMD }];
-  const order = PRIORITY && PRIORITY.length ? PRIORITY : ['opencode', 'hermes'];
+  const base = (preferredOrder && preferredOrder.length ? preferredOrder : PRIORITY) || ['opencode', 'hermes'];
+  const order = base.filter((k) => k === 'opencode' || k === 'hermes');
+  for (const kind of PRIORITY) {
+    if (!order.includes(kind)) order.push(kind);
+  }
   const chain = [];
   for (const kind of order) {
     const bin = AGENT_BINS[kind];
     if (bin && AGENT_COMMANDS[kind]) {
-      chain.push({ kind, label: AGENT_LABEL[kind], command: AGENT_COMMANDS[kind](bin) });
+      const spec = kind === 'hermes' ? (modelSpec || HERMES.model) : '';
+      const label = kind === 'hermes' && spec ? 'Hermes (' + parseModelSpec(spec).model + ')' : AGENT_LABEL[kind];
+      chain.push({ kind, label, command: AGENT_COMMANDS[kind](bin, spec) });
     }
   }
   return chain;
+}
+
+/**
+ * O projeto escolhe quem gera cada etapa ("Quem gera a midia"): devolve a
+ * ordem com o agente pedido na frente e os demais como fallback.
+ * 'auto'/ausente = null (usa a prioridade do painel).
+ */
+function projectProviderOrder(job) {
+  const payload = job.payload || {};
+  const priority = payload.project && payload.project.generation_priority;
+  if (!priority || typeof priority !== 'object') return null;
+  const stage = String(job.stage || 'full');
+  const pick = (value) => (value === 'opencode' || value === 'hermes' ? value : null);
+  let wanted = null;
+  if (stage === 'full' || stage === 'render') wanted = pick(priority.video) || pick(priority.images);
+  else if (stage === 'thumbnail') wanted = pick(priority.thumbnail) || pick(priority.video) || pick(priority.images);
+  else if (stage === 'voice') wanted = pick(priority.audio);
+  else wanted = pick(priority.images);
+  if (!wanted) return null;
+  return [wanted, ...PRIORITY.filter((k) => k !== wanted)];
 }
 
 const chainLabels = (chain) => (chain.length ? chain.map((a) => a.label).join(' -> ') : 'nenhum (modo assistido)');
@@ -262,6 +308,7 @@ function buildTaskMarkdown(job, outFile, spec) {
       : 'padrao'),
   );
   if (video.specific_context) lines.push('Contexto especifico do video: ' + oneLine(video.specific_context));
+  if (project.hermes_model) lines.push('Modelo do Hermes: ' + String(project.hermes_model));
 
   lines.push(
     '',
@@ -462,7 +509,15 @@ async function processJob(job) {
       .then((r) => { if (r && r.canceled) canceled = true; });
     if (canceled) throw Object.assign(new Error('Job cancelado pelo dono'), { canceled: true });
 
-    const chain = buildAgentChain();
+    // Modelo do Hermes definido no projeto (so vale para o agente Hermes).
+    const modelSpec = String(
+      (job.payload && job.payload.project && job.payload.project.hermes_model) || ''
+    ).trim();
+    // Quem o projeto pediu para esta etapa (se pediu) vem na frente.
+    const projectOrder = projectProviderOrder(job);
+    const chain = buildAgentChain(modelSpec, projectOrder);
+    if (modelSpec) log('Modelo do Hermes para este job:', modelSpec);
+    if (projectOrder) log('Projeto pediu este agente primeiro:', projectOrder[0]);
     if (chain.length) {
       const failures = [];
       let ok = false;
@@ -563,16 +618,18 @@ async function loadAgentConfig() {
     if (cfg && cfg.hermes_api_url) HERMES.url = String(cfg.hermes_api_url).replace(/\/+$/, '');
     if (cfg && cfg.hermes_api_key) { KEYS.hermes = String(cfg.hermes_api_key); HERMES.key = KEYS.hermes; }
     if (cfg && cfg.opencode_api_key) KEYS.opencode = String(cfg.opencode_api_key);
+    if (cfg && cfg.hermes_model) HERMES.model = String(cfg.hermes_model);
     if (cfg && Array.isArray(cfg.agent_priority) && cfg.agent_priority.length) {
       const order = cfg.agent_priority.filter((k) => k === 'opencode' || k === 'hermes');
       if (order.length) PRIORITY = order;
     }
 
-    const sig = JSON.stringify([HERMES.url, KEYS.hermes, KEYS.opencode, PRIORITY]);
+    const sig = JSON.stringify([HERMES.url, KEYS.hermes, KEYS.opencode, PRIORITY, HERMES.model]);
     if (sig !== CONFIG_SIG) {
       CONFIG_SIG = sig;
       log('Chaves do painel: Hermes=' + (KEYS.hermes ? 'sim' : 'nao') + ' OpenCode=' + (KEYS.opencode ? 'sim' : 'nao'));
       log('Ordem de prioridade:', chainLabels(buildAgentChain()));
+      if (HERMES.model) log('Modelo padrao do Hermes:', HERMES.model);
     }
 
     // /health so quando a URL/chave do Hermes muda (evita ping a cada job).
@@ -594,6 +651,34 @@ async function loadAgentConfig() {
   }
 }
 
+/**
+ * Publica no painel os modelos que o Hermes oferece NESTA maquina, lendo o
+ * cache do seletor de modelos do Hermes (provider_models_cache.json).
+ * A API do Hermes roda no PC, entao o Supabase nao consegue listar sozinho.
+ */
+async function reportHermesModels() {
+  try {
+    const home = process.env.HERMES_HOME || path.join(process.env.LOCALAPPDATA || '', 'hermes');
+    const file = path.join(home, 'provider_models_cache.json');
+    if (!fs.existsSync(file)) {
+      log('Catalogo de modelos do Hermes nao encontrado em', file);
+      return;
+    }
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const sources = [];
+    for (const provider of Object.keys(raw || {})) {
+      const models = Array.isArray(raw[provider] && raw[provider].models) ? raw[provider].models : [];
+      if (!models.length) continue;
+      sources.push({ provider: String(provider), models: models.slice(0, 500) });
+    }
+    if (!sources.length) return;
+    const res = await api('agent_report_models', { sources });
+    log('Modelos do Hermes publicados:', (res && res.models) || 0, 'em', (res && res.providers) || sources.length, 'provedores');
+  } catch (err) {
+    log('Falha ao publicar modelos do Hermes:', err.message);
+  }
+}
+
 async function main() {
   const me = await api('agent_whoami');
   const agent = me.agent || {};
@@ -601,6 +686,7 @@ async function main() {
   log('Agentes instalados:', 'OpenCode=' + (AGENT_BINS.opencode ? 'sim' : 'nao') + ' Hermes=' + (AGENT_BINS.hermes ? 'sim' : 'nao'));
 
   await loadAgentConfig();
+  await reportHermesModels();
 
   process.on('SIGINT', () => {
     log('Encerrando worker.');
