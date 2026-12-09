@@ -25,11 +25,15 @@ grant select, insert, update, delete on public.user_profiles to anon, authentica
 grant all on public.user_profiles to service_role;
 grant select, insert, update, delete on public.projects to anon, authenticated;
 grant all on public.projects to service_role;
-grant select, insert, update, delete on public.project_auth to anon, authenticated;
+-- SECURITY (revisão 2026-12-08): project_auth (refresh tokens do YouTube) e
+-- user_settings (chaves Gemini/Pexels, token do GitHub) NUNCA podem ser
+-- acessíveis com a chave anon (pública). Acesso só via service_role
+-- (Edge Functions e runner). O arquivo antigo concedia CRUD total ao anon.
+revoke all on public.project_auth from anon, authenticated;
 grant all on public.project_auth to service_role;
 grant select, insert, update, delete on public.autopilot_logs to anon, authenticated;
 grant all on public.autopilot_logs to service_role;
-grant select, insert, update, delete on public.user_settings to anon, authenticated;
+revoke all on public.user_settings from anon, authenticated;
 grant all on public.user_settings to service_role;
 
 create index if not exists idx_projects_user_email on public.projects(user_email);
