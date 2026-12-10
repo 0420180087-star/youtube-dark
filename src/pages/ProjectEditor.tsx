@@ -19,6 +19,8 @@ import { getAudioStylePreset } from '../services/generationPreferences';
 import {
   ScriptTab, AudioTab, VisualsTab, StudioTab, PublishTab,
 } from './ProjectEditorTabs';
+import { useConfirm } from '../components/useConfirm';
+import { toast } from '../hooks/use-toast';
 import { 
   FileText, Mic, Image as ImageIcon, Upload, Loader2, Play, CheckCircle, 
   Youtube, Film, ChevronRight, Wand2, ArrowLeft,
@@ -172,8 +174,8 @@ export const ProjectEditor: React.FC = () => {
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   // Feedback inline fora do fluxo de publicar/agendar (substitui alert()).
   const [editorNotice, setEditorNotice] = useState<{ kind: 'error' | 'success'; message: string; retry?: () => void } | null>(null);
-  // Confirmação de regeneração, só quando há conteúdo a perder.
-  const [pendingConfirm, setPendingConfirm] = useState<{ title: string; message: string; confirmLabel: string; onConfirm: () => void } | null>(null);
+  // Confirmação acessível para regenerações que apagam conteúdo.
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [visualsProgress, setVisualsProgress] = useState<{ done: number; total: number } | null>(null);
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [scriptTone, setScriptTone] = useState(project?.defaultTone || 'Suspenseful and Dark');
@@ -241,16 +243,15 @@ export const ProjectEditor: React.FC = () => {
   }, [editorNotice]);
 
   useEffect(() => {
-    if (!pendingConfirm && !isConfigModalOpen && !showThumbnailTroubleshooting) return;
+    if (!isConfigModalOpen && !showThumbnailTroubleshooting) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (pendingConfirm) setPendingConfirm(null);
-      else if (isConfigModalOpen) setIsConfigModalOpen(false);
+      if (isConfigModalOpen) setIsConfigModalOpen(false);
       else setShowThumbnailTroubleshooting(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pendingConfirm, isConfigModalOpen, showThumbnailTroubleshooting]);
+  }, [isConfigModalOpen, showThumbnailTroubleshooting]);
 
   useEffect(() => {
     if (bgMusicGainNodeRef.current && audioContextRef.current) {
@@ -656,16 +657,24 @@ export const ProjectEditor: React.FC = () => {
       }
 
       if (!project?.youtubeChannelData) {
-          alert("Por favor, conecte um canal YouTube neste projeto primeiro (aba Settings).");
+          toast({
+              title: 'Canal do YouTube não conectado',
+              description: 'Conecte o canal deste projeto na aba Configurações antes de publicar.',
+              variant: 'destructive',
+          });
           return;
       }
       if (!currentToken) {
-          alert("Sessão do YouTube expirada. Reconecte seu canal na aba Settings.");
+          toast({
+              title: 'Sessão do YouTube expirada',
+              description: 'Reconecte seu canal na aba Configurações do projeto.',
+              variant: 'destructive',
+          });
           return;
       }
 
       if (!video || !project) {
-          alert("Vídeo ou projeto não encontrado.");
+          toast({ title: 'Vídeo ou projeto não encontrado', variant: 'destructive' });
           return;
       }
       
@@ -688,7 +697,11 @@ export const ProjectEditor: React.FC = () => {
               }
           } catch (renderErr: any) {
               setIsUploading(false);
-              alert(`Erro ao renderizar vídeo: ${renderErr.message}`);
+              toast({
+                  title: 'Erro ao renderizar o vídeo',
+                  description: renderErr?.message || 'Tente novamente.',
+                  variant: 'destructive',
+              });
               return;
           }
       } else {
@@ -698,13 +711,21 @@ export const ProjectEditor: React.FC = () => {
 
       if (!fileToUpload) {
           setIsUploading(false);
-          alert("Não foi possível gerar o vídeo para upload. Verifique se o roteiro e áudio estão prontos.");
+          toast({
+              title: 'Não foi possível gerar o vídeo',
+              description: 'Verifique se o roteiro e o áudio estão prontos.',
+              variant: 'destructive',
+          });
           return;
       }
 
       if (fileToUpload.size === 0) {
           setIsUploading(false);
-          alert("O arquivo de vídeo está vazio. Tente renderizar novamente.");
+          toast({
+              title: 'O arquivo de vídeo está vazio',
+              description: 'Tente renderizar novamente.',
+              variant: 'destructive',
+          });
           return;
       }
       
@@ -1038,9 +1059,11 @@ export const ProjectEditor: React.FC = () => {
           } catch (geminiErr: unknown) {
               const reason = thumbnailErrorReason(geminiErr);
               console.warn('[Thumbnail] Prompt-base Gemini falhou:', reason);
-              const useSimple = window.confirm(
-                  `❌ Não foi possível gerar a thumbnail com o Gemini.\n\nMotivo: ${reason}\n\nDeseja gerar a versão simples (cena do vídeo + textos) no lugar?`
-              );
+              const useSimple = await confirm({
+                  title: 'Não foi possível gerar a thumbnail',
+                  description: `Motivo: ${reason}. Deseja gerar a versão simples (cena do vídeo + textos) no lugar?`,
+                  confirmLabel: 'Gerar versão simples',
+              });
               if (!useSimple) {
                   setThumbnailError(`Thumbnail não gerada pelo Gemini: ${reason}`);
                   return;
@@ -1357,91 +1380,91 @@ export const ProjectEditor: React.FC = () => {
 
   // ── Confirmação só quando há conteúdo a perder ──────────────────────────
   // Publicar/agendar NÃO passa por aqui: nenhum wrapper toca esse fluxo.
-  const requestGenerateScript = () => {
+  const requestGenerateScript = async () => {
       if (video?.script?.segments?.length) {
-          setPendingConfirm({
+          const ok = await confirm({
               title: 'Regenerar o roteiro?',
-              message: 'O roteiro atual, incluindo edições manuais nos segmentos, será substituído pelo novo roteiro.',
+              description: 'O roteiro atual, incluindo edições manuais nos segmentos, será substituído pelo novo roteiro.',
               confirmLabel: 'Sim, regenerar roteiro',
-              onConfirm: () => void handleGenerateScript(),
           });
+          if (ok) await handleGenerateScript();
       } else {
-          void handleGenerateScript();
+          await handleGenerateScript();
       }
   };
-  const requestGenerateAudio = () => {
+  const requestGenerateAudio = async () => {
       if (video?.audioUrl) {
-          setPendingConfirm({
+          const ok = await confirm({
               title: 'Regenerar o áudio?',
-              message: 'A narração atual será substituída pela nova geração com a voz e o tom selecionados.',
+              description: 'A narração atual será substituída pela nova geração com a voz e o tom selecionados.',
               confirmLabel: 'Sim, regenerar áudio',
-              onConfirm: () => void handleGenerateAudio(),
           });
+          if (ok) await handleGenerateAudio();
       } else {
-          void handleGenerateAudio();
+          await handleGenerateAudio();
       }
   };
-  const requestGenerateAllVisuals = (force: boolean = false) => {
+  const requestGenerateAllVisuals = async (force: boolean = false) => {
       if (force && video?.visualScenes?.length) {
-          setPendingConfirm({
+          const ok = await confirm({
               title: 'Regenerar todas as cenas?',
-              message: `As ${video.visualScenes.length} cenas atuais serão apagadas e geradas de novo. Isso pode levar vários minutos.`,
+              description: `As ${video.visualScenes.length} cenas atuais serão apagadas e geradas de novo. Isso pode levar vários minutos.`,
               confirmLabel: 'Sim, regenerar todas',
-              onConfirm: () => void handleGenerateAllVisuals(true),
           });
+          if (ok) await handleGenerateAllVisuals(true);
       } else {
-          void handleGenerateAllVisuals(force);
+          await handleGenerateAllVisuals(force);
       }
   };
-  const requestGenerateSingleVisual = (idx: number) => {
+  const requestGenerateSingleVisual = async (idx: number) => {
       const existing = video?.visualScenes?.filter(scene => scene.segmentIndex === idx).length || 0;
       if (existing > 0) {
-          setPendingConfirm({
+          const ok = await confirm({
               title: `Regenerar as cenas do segmento ${idx + 1}?`,
-              message: existing === 1
+              description: existing === 1
                   ? 'A cena atual deste segmento será substituída por uma nova.'
                   : `As ${existing} cenas atuais deste segmento serão substituídas por novas.`,
               confirmLabel: 'Sim, regenerar cenas',
-              onConfirm: () => void handleGenerateSingleVisual(idx),
           });
+          if (ok) await handleGenerateSingleVisual(idx);
       } else {
-          void handleGenerateSingleVisual(idx);
+          await handleGenerateSingleVisual(idx);
       }
   };
-  const requestGenerateSingleNarrator = (idx: number) => {
+  const requestGenerateSingleNarrator = async (idx: number) => {
       if (video?.script?.segments?.[idx]?.narratorText?.trim()) {
-          setPendingConfirm({
+          const ok = await confirm({
               title: `Regenerar o texto do segmento ${idx + 1}?`,
-              message: 'O texto atual do narrador neste segmento, incluindo edições manuais, será substituído.',
+              description: 'O texto atual do narrador neste segmento, incluindo edições manuais, será substituído.',
               confirmLabel: 'Sim, regenerar texto',
-              onConfirm: () => void handleGenerateSingleNarrator(idx),
           });
+          if (ok) await handleGenerateSingleNarrator(idx);
       } else {
-          void handleGenerateSingleNarrator(idx);
+          await handleGenerateSingleNarrator(idx);
       }
   };
-  const requestGenerateThumbnail = () => {
+  const requestGenerateThumbnail = async () => {
       if (video?.thumbnailUrl) {
-          setPendingConfirm({
+          const ok = await confirm({
               title: 'Regenerar a thumbnail?',
-              message: 'A thumbnail atual será substituída pela nova geração.',
+              description: 'A thumbnail atual será substituída pela nova geração.',
               confirmLabel: 'Sim, regenerar thumbnail',
-              onConfirm: () => void handleGenerateThumbnail(),
           });
+          if (ok) await handleGenerateThumbnail();
       } else {
-          void handleGenerateThumbnail();
+          await handleGenerateThumbnail();
       }
   };
-  const requestGenerateMetadata = () => {
+  const requestGenerateMetadata = async () => {
       if (video?.videoMetadata) {
-          setPendingConfirm({
+          const ok = await confirm({
               title: 'Regenerar os metadados (SEO)?',
-              message: 'Título, descrição, tags e demais metadados atuais, incluindo edições manuais, serão substituídos.',
+              description: 'Título, descrição, tags e demais metadados atuais, incluindo edições manuais, serão substituídos.',
               confirmLabel: 'Sim, regenerar SEO',
-              onConfirm: () => void handleGenerateMetadata(),
           });
+          if (ok) await handleGenerateMetadata();
       } else {
-          void handleGenerateMetadata();
+          await handleGenerateMetadata();
       }
   };
   const cancelAudioGeneration = () => {
@@ -2008,7 +2031,7 @@ export const ProjectEditor: React.FC = () => {
                         <button 
                             onClick={() => {
                                 if (project) updateProject(project.id, { isYoutubeConnected: false, youtubeChannelData: undefined });
-                                alert("Sessão limpa. Reconecte o canal na aba Settings do projeto.");
+                                toast({ title: 'Sessão limpa', description: 'Reconecte o canal na aba Configurações do projeto.' });
                                 setShowTroubleshooting(false);
                             }}
                             className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition-all"
@@ -2077,7 +2100,7 @@ export const ProjectEditor: React.FC = () => {
                             <button 
                                 onClick={() => {
                                     if (project) updateProject(project.id, { isYoutubeConnected: false, youtubeChannelData: undefined });
-                                    alert("Sessão limpa. Reconecte o canal na aba Settings do projeto.");
+                                    toast({ title: 'Sessão limpa', description: 'Reconecte o canal na aba Configurações do projeto.' });
                                     setShowCorsHelp(false);
                                 }}
                                 className="w-full py-2 bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 rounded-xl text-[10px] transition-all"
@@ -2097,7 +2120,7 @@ export const ProjectEditor: React.FC = () => {
                                 <button 
                                     onClick={() => {
                                         navigator.clipboard.writeText(window.location.origin);
-                                        alert("Copiado!");
+                                        toast({ title: 'Domínio copiado', description: window.location.origin });
                                     }}
                                     className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700 transition-colors"
                                 >
@@ -2163,33 +2186,7 @@ export const ProjectEditor: React.FC = () => {
             document.body
         )}
 
-        {pendingConfirm && createPortal(
-            <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-                <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setPendingConfirm(null)}></div>
-                <div role="alertdialog" aria-modal="true" aria-labelledby="editor-confirm-title" aria-describedby="editor-confirm-message" className="relative bg-[#0F1629] border border-white/10 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4 animate-in fade-in zoom-in duration-200">
-                    <h3 id="editor-confirm-title" className="text-lg font-bold text-white">{pendingConfirm.title}</h3>
-                    <p id="editor-confirm-message" className="text-sm text-slate-300 leading-relaxed">{pendingConfirm.message}</p>
-                    <div className="flex flex-wrap gap-3 pt-2">
-                        <button
-                            type="button"
-                            autoFocus
-                            onClick={() => setPendingConfirm(null)}
-                            className="flex-1 min-h-[44px] px-4 py-3 rounded-xl border border-white/15 text-slate-100 hover:bg-white/5 font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-                        >
-                            Cancelar
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => { const confirm = pendingConfirm; setPendingConfirm(null); confirm.onConfirm(); }}
-                            className="flex-1 min-h-[44px] px-4 py-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
-                        >
-                            {pendingConfirm.confirmLabel}
-                        </button>
-                    </div>
-                </div>
-            </div>,
-            document.body
-        )}
+        {confirmDialog}
     </div>
   );
 };

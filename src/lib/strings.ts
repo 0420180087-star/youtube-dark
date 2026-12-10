@@ -17,9 +17,21 @@ export const strings = {
     loading: 'Carregando…',
     skipToContent: 'Pular para o conteúdo',
     retry: 'Tentar novamente',
+    reload: 'Recarregar',
     cancel: 'Cancelar',
     save: 'Salvar',
     close: 'Fechar',
+    clearSearch: 'Limpar busca',
+  },
+
+  errorBoundary: {
+    title: 'Algo deu errado nesta tela',
+    body: 'A página encontrou um erro inesperado. Seus dados continuam salvos; recarregue para continuar.',
+    home: 'Voltar ao início',
+  },
+
+  feedback: {
+    projectDeleted: (title: string) => `Projeto “${title}” excluído.`,
   },
 
   nav: {
@@ -59,6 +71,43 @@ export const strings = {
   layout: {
     cloudOffline:
       'A nuvem não está conectada neste ambiente: seus projetos ficam salvos só neste navegador e a conexão com o YouTube está desativada. Para ativar, é preciso configurar a conexão nas configurações de publicação do site.',
+  },
+
+  projects: {
+    title: 'Projetos',
+    description: 'Seus canais e temas de conteúdo, um projeto para cada um.',
+    newProject: 'Novo projeto',
+    searchLabel: 'Buscar projetos',
+    searchPlaceholder: 'Buscar projeto pelo nome ou descrição...',
+    sortLabel: 'Ordenar por',
+    sortRecent: 'Atividade recente',
+    sortName: 'Nome (A–Z)',
+    sortVideos: 'Mais vídeos',
+    count: (total: number) => `${total} projeto(s)`,
+    countFiltered: (shown: number, total: number, query: string) =>
+      `${shown} de ${total} projeto(s) para “${query}”`,
+    emptyTitle: 'Nenhum projeto ainda',
+    emptyBody: 'Crie seu primeiro projeto (tema do canal) para começar a organizar e gerar vídeos.',
+    emptySearchTitle: (query: string) => `Nada encontrado para “${query}”`,
+    emptySearchBody: 'Confira a escrita ou limpe a busca para ver todos os projetos.',
+    deleteTitle: 'Excluir projeto?',
+    deleteBody: (title: string) =>
+      `Tem certeza que deseja excluir o projeto “${title}”? Esta ação é irreversível e excluirá permanentemente todos os vídeos e dados associados.`,
+    deleteConfirm: 'Excluir projeto',
+    loading: 'Carregando projetos…',
+  },
+
+  dashboard: {
+    title: 'Painel do',
+    titleAccent: 'Criador',
+    subtitle: 'Gerencie seus canais do YouTube: crie projetos por tema e gere vídeos para cada um deles.',
+    newProject: 'Novo projeto',
+    loading: 'Carregando seus projetos…',
+    emptyTitle: 'Nenhum projeto ainda',
+    emptyBody: 'Crie um projeto (tema do canal) para começar a gerar vídeos.',
+    emptyAction: 'Criar primeiro projeto',
+    recentTitle: 'Projetos com atividade recente',
+    seeAll: 'Ver todos',
   },
 
   login: {

@@ -4,6 +4,7 @@ import { ProjectProvider } from './context/ProjectContext';
 import { AuthProvider } from './context/AuthContext';
 import { Layout } from './components/Layout';
 import { RequireOwner } from './components/RequireOwner';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Loader2 } from 'lucide-react';
 import { strings } from './lib/strings';
 
@@ -16,6 +17,9 @@ const ProjectsList = React.lazy(() => import('./pages/ProjectsList').then(module
 const Settings = React.lazy(() => import('./pages/Settings').then(module => ({ default: module.Settings })));
 const OAuthCallback = React.lazy(() => import('./pages/OAuthCallback').then(module => ({ default: module.OAuthCallback })));
 const NotFound = React.lazy(() => import('./pages/NotFound'));
+const Toaster = React.lazy(() =>
+  import('./components/ui/toaster').then(module => ({ default: module.Toaster })),
+);
 
 const PageLoader = () => (
   <div role="status" aria-live="polite" className="flex h-full w-full flex-col items-center justify-center gap-3 py-16 text-muted-foreground">
@@ -29,42 +33,47 @@ const App: React.FC = () => {
     <AuthProvider>
       <ProjectProvider>
         <BrowserRouter basename={import.meta.env.VITE_BASE_URL || '/'}>
-          <Suspense fallback={<PageLoader />}>
-            <Routes>
-              <Route path="/entrar" element={<Login />} />
+          <ErrorBoundary>
+            <Suspense fallback={<PageLoader />}>
+              <Routes>
+                <Route path="/entrar" element={<Login />} />
 
-              {/* Callback do OAuth do YouTube: tela cheia, mas só para o dono. */}
-              <Route
-                path="/oauth/callback"
-                element={
-                  <RequireOwner>
-                    <OAuthCallback />
-                  </RequireOwner>
-                }
-              />
+                {/* Callback do OAuth do YouTube: tela cheia, mas só para o dono. */}
+                <Route
+                  path="/oauth/callback"
+                  element={
+                    <RequireOwner>
+                      <OAuthCallback />
+                    </RequireOwner>
+                  }
+                />
 
-              {/* Todo o app fica atrás do dono; sem sessão cai em /entrar. */}
-              <Route
-                path="*"
-                element={
-                  <RequireOwner>
-                    <Layout>
-                      <Suspense fallback={<PageLoader />}>
-                        <Routes>
-                          <Route path="/" element={<Dashboard />} />
-                          <Route path="/project/:id" element={<ProjectHub />} />
-                          <Route path="/project/:projectId/video/:videoId/editor" element={<ProjectEditor />} />
-                          <Route path="/projects" element={<ProjectsList />} />
-                          <Route path="/scheduler" element={<Scheduler />} />
-                          <Route path="/settings" element={<Settings />} />
-                          <Route path="*" element={<NotFound />} />
-                        </Routes>
-                      </Suspense>
-                    </Layout>
-                  </RequireOwner>
-                }
-              />
-            </Routes>
+                {/* Todo o app fica atrás do dono; sem sessão cai em /entrar. */}
+                <Route
+                  path="*"
+                  element={
+                    <RequireOwner>
+                      <Layout>
+                        <Suspense fallback={<PageLoader />}>
+                          <Routes>
+                            <Route path="/" element={<Dashboard />} />
+                            <Route path="/project/:id" element={<ProjectHub />} />
+                            <Route path="/project/:projectId/video/:videoId/editor" element={<ProjectEditor />} />
+                            <Route path="/projects" element={<ProjectsList />} />
+                            <Route path="/scheduler" element={<Scheduler />} />
+                            <Route path="/settings" element={<Settings />} />
+                            <Route path="*" element={<NotFound />} />
+                          </Routes>
+                        </Suspense>
+                      </Layout>
+                    </RequireOwner>
+                  }
+                />
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
+          <Suspense fallback={null}>
+            <Toaster />
           </Suspense>
         </BrowserRouter>
       </ProjectProvider>

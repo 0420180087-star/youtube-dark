@@ -1,11 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState } from 'react';
 import { useProjects } from '../context/ProjectContext';
 import { ProjectCard } from '../components/ProjectCard';
 import { CreateProjectModal } from '../components/CreateProjectModal';
+import { PageHeader } from '../components/PageHeader';
+import { EmptyState } from '../components/EmptyState';
+import { LoadingState } from '../components/LoadingState';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Project } from '../types';
-import { Search, Plus, X, SlidersHorizontal, Layers, CheckCircle2 } from 'lucide-react';
+import { Search, Plus, X, Layers } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { toast } from '../hooks/use-toast';
+import { strings } from '../lib/strings';
 
 type SortBy = 'recent' | 'name' | 'videos';
 
@@ -44,9 +49,6 @@ export const ProjectsList: React.FC = () => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
-  const [deletedTitle, setDeletedTitle] = useState('');
-  const toastTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
   const normalizedQuery = normalizeText(searchQuery.trim());
   const filteredProjects = projects.filter((p) =>
@@ -75,154 +77,136 @@ export const ProjectsList: React.FC = () => {
   };
 
   const confirmDelete = () => {
-    if (projectToDelete) {
-      deleteProject(projectToDelete.id);
-      setDeletedTitle(projectToDelete.title);
-      setProjectToDelete(null);
-      window.clearTimeout(toastTimer.current);
-      toastTimer.current = window.setTimeout(() => setDeletedTitle(''), 5000);
-    }
+    if (!projectToDelete) return;
+    const title = projectToDelete.title;
+    deleteProject(projectToDelete.id);
+    setProjectToDelete(null);
+    toast({ title: 'Projeto excluído', description: strings.feedback.projectDeleted(title) });
   };
 
   if (isLoading) {
-    return (
-      <div role="status" aria-live="polite" className="flex flex-col items-center justify-center h-full gap-4 text-slate-300" style={{ minHeight: '60vh' }}>
-        <div aria-hidden="true" className="w-8 h-8 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
-        <span className="text-sm">Carregando projetos...</span>
-      </div>
-    );
+    return <LoadingState message={strings.projects.loading} />;
   }
 
   return (
-    <div className="space-y-8 min-h-full flex flex-col">
-      {/* Cabeçalho */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-slate-900/30 p-6 rounded-2xl border border-slate-800/50 backdrop-blur-sm">
-        <div>
-          <h1 className="text-3xl font-bold text-white flex items-center gap-3">
-            <Layers aria-hidden="true" className="w-8 h-8 text-orange-400" />
-            Projetos
-          </h1>
-          <p className="text-slate-300 mt-1">Seus canais e temas de conteúdo, um projeto para cada um.</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setIsModalOpen(true)}
-          className="w-full md:w-auto min-h-[48px] justify-center bg-orange-600 hover:bg-orange-500 text-white px-5 py-3 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-600/20 transition-all hover:scale-105 active:scale-95"
-        >
-          <Plus aria-hidden="true" className="w-5 h-5" />
-          Novo projeto
-        </button>
-      </div>
+    <div className="flex min-h-full flex-col space-y-8">
+      <PageHeader
+        icon={Layers}
+        title={strings.projects.title}
+        description={strings.projects.description}
+        actions={
+          <button
+            type="button"
+            onClick={() => setIsModalOpen(true)}
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-3 font-bold text-brand-foreground shadow-lg shadow-brand/20 transition-colors hover:bg-brand-strong md:w-auto"
+          >
+            <Plus aria-hidden="true" className="h-5 w-5" />
+            {strings.projects.newProject}
+          </button>
+        }
+      />
 
       {/* Busca e ordenação */}
-      <div className="flex flex-col sm:flex-row gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
-          <Search aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" />
-          <label htmlFor="projects-search" className="sr-only">Buscar projetos</label>
+          <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+          <label htmlFor="projects-search" className="sr-only">{strings.projects.searchLabel}</label>
           <input
             id="projects-search"
             type="search"
-            placeholder="Buscar projeto pelo nome ou descrição..."
+            placeholder={strings.projects.searchPlaceholder}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full min-h-[48px] bg-slate-950 border border-slate-800 rounded-xl pl-12 pr-12 py-3 text-white focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500 outline-none transition-all placeholder-slate-400"
+            className="min-h-[48px] w-full rounded-xl border border-border bg-background py-3 pl-12 pr-12 text-foreground outline-none transition-all placeholder:text-subtle focus:border-brand focus:ring-2 focus:ring-brand/40"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              aria-label="Limpar busca"
-              className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-300 hover:text-white rounded-lg"
+              aria-label={strings.common.clearSearch}
+              className="absolute right-1 top-1/2 flex min-h-[44px] min-w-[44px] -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
             >
-              <X aria-hidden="true" className="w-4 h-4" />
+              <X aria-hidden="true" className="h-4 w-4" />
             </button>
           )}
         </div>
         <div className="flex items-center gap-2">
-          <label htmlFor="projects-sort" className="text-sm text-slate-300 whitespace-nowrap">Ordenar por</label>
+          <label htmlFor="projects-sort" className="whitespace-nowrap text-sm text-muted-foreground">
+            {strings.projects.sortLabel}
+          </label>
           <select
             id="projects-sort"
             value={sortBy}
             onChange={(e) => updateParams({ sort: e.target.value as SortBy })}
-            className="min-h-[48px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-3 text-sm text-white focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500 outline-none"
+            className="min-h-[48px] rounded-xl border border-border bg-background px-3 py-3 text-sm text-foreground outline-none focus:border-brand focus:ring-2 focus:ring-brand/40"
           >
-            <option value="recent">Atividade recente</option>
-            <option value="name">Nome (A–Z)</option>
-            <option value="videos">Mais vídeos</option>
+            <option value="recent">{strings.projects.sortRecent}</option>
+            <option value="name">{strings.projects.sortName}</option>
+            <option value="videos">{strings.projects.sortVideos}</option>
           </select>
         </div>
       </div>
 
-      <p aria-live="polite" className="text-sm text-slate-300 -mt-4">
+      <p aria-live="polite" className="-mt-4 text-sm text-muted-foreground">
         {projects.length === 0
-          ? 'Nenhum projeto ainda.'
+          ? strings.projects.count(0)
           : searchQuery.trim()
-            ? `${sortedProjects.length} de ${projects.length} projeto(s) para “${searchQuery.trim()}”`
-            : `${projects.length} projeto(s)`}
+            ? strings.projects.countFiltered(sortedProjects.length, projects.length, searchQuery.trim())
+            : strings.projects.count(projects.length)}
       </p>
 
       {/* Grade de projetos */}
       {sortedProjects.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center py-20 px-4 border-2 border-dashed border-slate-800 rounded-3xl bg-slate-900/10 text-center">
-          <div className="w-16 h-16 bg-slate-800/50 rounded-full flex items-center justify-center mb-4">
-            <SlidersHorizontal aria-hidden="true" className="w-8 h-8 text-slate-400" />
-          </div>
-          {projects.length === 0 ? (
-            <>
-              <h2 className="text-xl font-bold text-slate-200 mb-2">Nenhum projeto ainda</h2>
-              <p className="text-slate-300 max-w-sm">Crie seu primeiro projeto (tema do canal) para começar a organizar e gerar vídeos.</p>
-              <button type="button" onClick={() => setIsModalOpen(true)} className="mt-5 min-h-[48px] inline-flex items-center gap-2 bg-orange-600 hover:bg-orange-500 text-white font-bold px-5 py-3 rounded-xl transition-colors">
-                <Plus aria-hidden="true" className="w-4 h-4" /> Novo projeto
+        projects.length === 0 ? (
+          <EmptyState
+            icon={Layers}
+            title={strings.projects.emptyTitle}
+            description={strings.projects.emptyBody}
+            action={
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(true)}
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-brand px-5 py-3 font-bold text-brand-foreground transition-colors hover:bg-brand-strong"
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                {strings.projects.newProject}
               </button>
-            </>
-          ) : (
-            <>
-              <h2 className="text-xl font-bold text-slate-200 mb-2">Nada encontrado para “{searchQuery.trim()}”</h2>
-              <p className="text-slate-300 max-w-sm">Confira a escrita ou limpe a busca para ver todos os projetos.</p>
-              <button type="button" onClick={() => setSearchQuery('')} className="mt-5 min-h-[48px] inline-flex items-center gap-2 border border-slate-700 hover:bg-slate-800 text-slate-200 font-bold px-5 py-3 rounded-xl transition-colors">
-                <X aria-hidden="true" className="w-4 h-4" /> Limpar busca
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={Search}
+            title={strings.projects.emptySearchTitle(searchQuery.trim())}
+            description={strings.projects.emptySearchBody}
+            action={
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-border px-5 py-3 font-bold text-foreground transition-colors hover:bg-secondary"
+              >
+                <X aria-hidden="true" className="h-4 w-4" />
+                {strings.common.clearSearch}
               </button>
-            </>
-          )}
-        </div>
+            }
+          />
+        )
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pb-10">
+        <div className="grid grid-cols-1 gap-6 pb-10 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {sortedProjects.map((project) => (
             <ProjectCard key={project.id} project={project} onDelete={handleDeleteClick} />
           ))}
         </div>
       )}
 
-      {deletedTitle && (
-        <div role="status" aria-live="polite" className="fixed bottom-5 left-1/2 z-[120] flex -translate-x-1/2 items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-5 py-3 text-sm font-medium text-slate-100 shadow-2xl shadow-black/50">
-          <CheckCircle2 aria-hidden="true" className="w-5 h-5 text-emerald-400" />
-          Projeto “{deletedTitle}” excluído.
-        </div>
-      )}
-
-      {/* Confirmação de exclusão */}
-      {projectToDelete && createPortal(
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setProjectToDelete(null)}></div>
-          <div role="alertdialog" aria-modal="true" aria-label="Confirmar exclusão do projeto" className="relative bg-[#0B1121] border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200">
-            <div className="p-6 text-center">
-              <h2 className="text-xl font-bold text-white mb-2">Excluir projeto?</h2>
-              <p className="text-slate-300 text-sm mb-6">
-                Tem certeza que deseja excluir o projeto <span className="text-white font-bold">“{projectToDelete.title}”</span>? Esta ação é irreversível e excluirá permanentemente todos os vídeos e dados associados.
-              </p>
-              <div className="flex gap-3">
-                <button type="button" onClick={() => setProjectToDelete(null)} className="flex-1 min-h-[48px] px-4 py-3 rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-800 transition-colors font-medium">
-                  Cancelar
-                </button>
-                <button type="button" onClick={confirmDelete} className="flex-1 min-h-[48px] bg-red-600 hover:bg-red-500 text-white px-6 py-3 rounded-xl font-bold shadow-lg transition-all active:scale-95">
-                  Excluir projeto
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+      <ConfirmDialog
+        open={Boolean(projectToDelete)}
+        onOpenChange={(open) => { if (!open) setProjectToDelete(null); }}
+        title={strings.projects.deleteTitle}
+        description={projectToDelete ? strings.projects.deleteBody(projectToDelete.title) : ''}
+        confirmLabel={strings.projects.deleteConfirm}
+        onConfirm={confirmDelete}
+        destructive
+      />
 
       <CreateProjectModal open={isModalOpen} onClose={() => setIsModalOpen(false)} onCreate={handleCreate} />
     </div>

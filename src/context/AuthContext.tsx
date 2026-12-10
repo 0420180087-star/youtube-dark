@@ -14,6 +14,7 @@ import {
   NEEDS_RECONNECT_KEY,
 } from '../services/youtubeAuthService';
 import { upsertCloudProfile } from '../services/projectDataService';
+import { toast } from '../hooks/use-toast';
 
 declare const google: any;
 
@@ -177,7 +178,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const activeClientId = googleClientId ? googleClientId.trim() : '';
 
     if (!activeClientId) {
-      alert('Configuração incompleta: informe o Google Client ID nas Configurações.');
+      toast({
+        title: 'Configuração incompleta',
+        description: 'Informe o Google Client ID nas Configurações.',
+        variant: 'destructive',
+      });
       setIsLoading(false);
       return;
     }
@@ -189,7 +194,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (typeof google !== 'undefined') { loaded = true; break; }
       }
       if (!loaded) {
-        alert('O script do Google não carregou. Verifique sua conexão e recarregue a página.');
+        toast({
+          title: 'O Google não carregou',
+          description: 'Verifique sua conexão e recarregue a página.',
+          variant: 'destructive',
+        });
         setIsLoading(false);
         return;
       }
@@ -274,7 +283,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const triggerYoutubeOAuth = async (projectId: string, userEmail: string) => {
     const activeClientId = googleClientId?.trim();
     if (!activeClientId) {
-      alert('Configure o Google Client ID nas Configurações primeiro.');
+      toast({
+        title: 'Google Client ID ausente',
+        description: 'Configure o Client ID nas Configurações antes de conectar o YouTube.',
+        variant: 'destructive',
+      });
       return;
     }
     const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
