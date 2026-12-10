@@ -110,6 +110,17 @@ export const strings = {
     seeAll: 'Ver todos',
   },
 
+  scheduler: {
+    title: 'Calendário & Automação',
+    description: 'Veja os uploads agendados e acompanhe a geração automática dos seus projetos.',
+    legend: 'Agendado (é o que a grade mostra)',
+  },
+
+  settings: {
+    description:
+      'Gerencie conta, chaves e agentes. Algumas coisas salvam na hora (está escrito em cada seção); o resto grava no botão Salvar, fixo no fim da tela.',
+  },
+
   login: {
     title: 'Entrar no DarkStream',
     subtitle: 'Automação de vídeos com IA — acesso restrito ao dono da conta.',

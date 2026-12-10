@@ -4,7 +4,9 @@ import { ProjectStatus } from '../types';
 import { STEP_LABELS } from '../services/automationService';
 import { isProjectDataConfigured, listCloudAutopilotLogs } from '../services/projectDataService';
 import { AutomationHealth } from '../components/AutomationHealth';
+import { PageHeader } from '../components/PageHeader';
 import { isUsableImageUrl } from '../services/projectSync';
+import { strings } from '../lib/strings';
 
 import { 
   Calendar as CalendarIcon, Clock, ListOrdered, PlayCircle, Bot, Zap, 
@@ -464,21 +466,19 @@ export const Scheduler: React.FC = () => {
   return (
     <div className="h-full flex flex-col space-y-6">
       {/* HEADER */}
-      <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-4 bg-slate-900/50 p-6 rounded-2xl border border-slate-800">
-        <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-3">
-            <CalendarIcon className="w-7 h-7 text-orange-400" />
-            Calendário & Automação
-          </h1>
-          <p className="text-slate-300 text-sm mt-1">Veja os uploads agendados e acompanhe a geração automática dos seus projetos.</p>
-        </div>
-        <ul aria-label="Legenda da grade semanal" className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <li className="flex items-center gap-2 text-sm text-slate-300">
-            <div aria-hidden="true" className="w-2 h-2 rounded-full bg-yellow-500 shadow-[0_0_8px_rgba(234,179,8,0.5)]"></div>
-            Agendado (é o que a grade mostra)
-          </li>
-        </ul>
-      </div>
+      <PageHeader
+        icon={CalendarIcon}
+        title={strings.scheduler.title}
+        description={strings.scheduler.description}
+        actions={
+          <ul aria-label="Legenda da grade semanal" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <li className="flex items-center gap-2 text-sm text-muted-foreground">
+              <div aria-hidden="true" className="h-2 w-2 rounded-full bg-warning shadow-[0_0_8px_rgba(234,179,8,0.5)]"></div>
+              {strings.scheduler.legend}
+            </li>
+          </ul>
+        }
+      />
 
       {/* HEALTH — sempre o primeiro lugar para diagnosticar a automação */}
       <AutomationHealth />

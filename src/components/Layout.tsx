@@ -1,13 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LayoutDashboard, Film, Calendar, Settings, Youtube, Zap, Menu, X, Bot, AlertTriangle } from 'lucide-react';
 import { YoutubeReconnectBanner } from './YoutubeReconnectBanner';
 import { useProjects } from '../context/ProjectContext';
 import { supabase } from '../lib/supabaseClient';
 import { strings } from '../lib/strings';
+import { getDocumentTitle } from '../lib/pageMeta';
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const location = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { autoPilotStatus } = useProjects(); // Get auto pilot status
 
@@ -19,17 +21,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   // Título da aba do navegador por rota (orientação ao trocar de aba/voltar).
   useEffect(() => {
-    const path = location.pathname;
-    const page =
-      path === '/' ? strings.pages.home
-      : path === '/projects' ? strings.pages.projects
-      : path === '/scheduler' ? strings.pages.scheduler
-      : path === '/settings' ? strings.pages.settings
-      : path === '/oauth/callback' ? strings.pages.oauth
-      : /^\/project\/[^/]+\/video\/[^/]+\/editor/.test(path) ? strings.pages.videoEditor
-      : path.startsWith('/project/') ? strings.pages.project
-      : strings.pages.notFound;
-    document.title = `${page} · DarkStream`;
+    document.title = getDocumentTitle(location.pathname);
+  }, [location.pathname]);
+
+  // Cada rota começa no topo do conteúdo, inclusive ao voltar pelo histórico.
+  useEffect(() => {
+    mainRef.current?.scrollTo?.({ top: 0, behavior: 'auto' });
   }, [location.pathname]);
 
   const toggleMenu = () => setIsMobileMenuOpen(!isMobileMenuOpen);
@@ -151,7 +148,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       </aside>
 
-      <main id="conteudo" tabIndex={-1} className="relative flex-1 overflow-y-auto scroll-smooth pt-16 outline-none md:pt-0">
+      <main ref={mainRef} id="conteudo" tabIndex={-1} className="relative flex-1 overflow-y-auto scroll-smooth pt-16 outline-none md:pt-0">
         {!supabase && (
           <div className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2.5 text-sm text-warning md:px-8">
             <AlertTriangle className="h-4 w-4 flex-shrink-0" />

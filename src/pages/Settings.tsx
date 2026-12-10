@@ -9,6 +9,8 @@ import { getUserSettings, saveUserSettings, renewGoogleToken } from '../services
 import { sendKeysToAutomation, getKeyDropStatus } from '../services/keyDropService';
 import { LocalAgentsPanel } from '../components/LocalAgentsPanel';
 import { AutomationTestPanel } from '../components/AutomationTestPanel';
+import { PageHeader } from '../components/PageHeader';
+import { strings } from '../lib/strings';
 
 type CloudSyncState = 'unknown' | 'checking' | 'synced' | 'pending' | 'local_only' | 'error';
 
@@ -381,15 +383,12 @@ export const Settings: React.FC = () => {
     return (
         <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-20">
             
-            <div className="flex items-center gap-4 mb-8">
-                <div className="p-3 bg-orange-500/10 rounded-2xl border border-orange-500/20">
-                    <SettingsIcon className="w-8 h-8 text-orange-400" />
-                </div>
-                <div>
-                    <h1 className="text-3xl font-bold text-white">Configurações</h1>
-                    <p className="text-slate-300">Gerencie conta, chaves e agentes. Algumas coisas salvam na hora (está escrito em cada seção); o resto grava no botão Salvar, fixo no fim da tela.</p>
-                </div>
-            </div>
+            <PageHeader
+                icon={SettingsIcon}
+                title={strings.pages.settings}
+                description={strings.settings.description}
+                className="mb-8"
+            />
 
             <nav aria-label="Primeiros passos" className="bg-slate-900/40 border border-slate-800 rounded-2xl p-6">
                 <h2 className="text-lg font-bold text-white">Primeiros passos, nesta ordem</h2>
