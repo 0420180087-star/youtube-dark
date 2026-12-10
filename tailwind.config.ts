@@ -13,7 +13,51 @@ export default {
       },
     },
     extend: {
+      fontFamily: {
+        // Fontes self-hosted via @fontsource-variable (sem CDN).
+        sans: ["Inter Variable", "Inter", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
+        display: ["Space Grotesk Variable", "Space Grotesk", "Inter Variable", "system-ui", "sans-serif"],
+        mono: ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
+      },
+      boxShadow: {
+        card: "0 24px 60px -36px rgb(0 0 0 / 0.9)",
+        glow: "0 18px 45px -20px hsl(var(--brand) / 0.55)",
+        focus: "0 0 0 3px hsl(var(--ring) / 0.35)",
+      },
+      backgroundImage: {
+        "page-glow":
+          "radial-gradient(circle at 0% 0%, hsl(var(--brand-strong) / 0.10) 0%, transparent 42%), radial-gradient(circle at 100% 100%, hsl(var(--warning) / 0.08) 0%, transparent 42%)",
+        "brand-gradient": "linear-gradient(135deg, hsl(var(--brand-strong)) 0%, hsl(var(--warning)) 100%)",
+      },
       colors: {
+        surface: {
+          DEFAULT: "hsl(var(--surface))",
+          raised: "hsl(var(--surface-raised))",
+        },
+        brand: {
+          DEFAULT: "hsl(var(--brand))",
+          strong: "hsl(var(--brand-strong))",
+          foreground: "hsl(var(--brand-foreground))",
+        },
+        success: {
+          DEFAULT: "hsl(var(--success))",
+          foreground: "hsl(var(--success-foreground))",
+        },
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          foreground: "hsl(var(--warning-foreground))",
+        },
+        danger: {
+          DEFAULT: "hsl(var(--danger))",
+          strong: "hsl(var(--danger-strong))",
+          soft: "hsl(var(--danger-soft))",
+        },
+        info: {
+          DEFAULT: "hsl(var(--info))",
+          foreground: "hsl(var(--info-foreground))",
+        },
+        subtle: "hsl(var(--text-subtle))",
+        strong: "hsl(var(--text-strong))",
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

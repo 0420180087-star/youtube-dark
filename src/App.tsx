@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext';
 import { Layout } from './components/Layout';
 import { RequireOwner } from './components/RequireOwner';
 import { Loader2 } from 'lucide-react';
+import { strings } from './lib/strings';
 
 const Login = React.lazy(() => import('./pages/Login').then(module => ({ default: module.Login })));
 const Dashboard = React.lazy(() => import('./pages/Dashboard').then(module => ({ default: module.Dashboard })));
@@ -17,9 +18,9 @@ const OAuthCallback = React.lazy(() => import('./pages/OAuthCallback').then(modu
 const NotFound = React.lazy(() => import('./pages/NotFound'));
 
 const PageLoader = () => (
-  <div role="status" aria-live="polite" className="h-full w-full flex flex-col items-center justify-center gap-3 py-16 text-slate-400">
-    <Loader2 aria-hidden="true" className="w-8 h-8 animate-spin text-orange-500" />
-    <span className="text-sm">Carregando…</span>
+  <div role="status" aria-live="polite" className="flex h-full w-full flex-col items-center justify-center gap-3 py-16 text-muted-foreground">
+    <Loader2 aria-hidden="true" className="h-8 w-8 animate-spin text-brand" />
+    <span className="text-sm">{strings.common.loading}</span>
   </div>
 );
 

@@ -4,6 +4,7 @@ import { LayoutDashboard, Film, Calendar, Settings, Youtube, Zap, Menu, X, Bot, 
 import { YoutubeReconnectBanner } from './YoutubeReconnectBanner';
 import { useProjects } from '../context/ProjectContext';
 import { supabase } from '../lib/supabaseClient';
+import { strings } from '../lib/strings';
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const location = useLocation();
@@ -11,23 +12,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const { autoPilotStatus } = useProjects(); // Get auto pilot status
 
   const navItems = [
-    { label: 'Início', path: '/', icon: LayoutDashboard },
-    { label: 'Projetos', path: '/projects', icon: Film },
-    { label: 'Agendador', path: '/scheduler', icon: Calendar },
+    { label: strings.nav.home, path: '/', icon: LayoutDashboard },
+    { label: strings.nav.projects, path: '/projects', icon: Film },
+    { label: strings.nav.scheduler, path: '/scheduler', icon: Calendar },
   ];
 
   // Título da aba do navegador por rota (orientação ao trocar de aba/voltar).
   useEffect(() => {
     const path = location.pathname;
     const page =
-      path === '/' ? 'Início'
-      : path === '/projects' ? 'Projetos'
-      : path === '/scheduler' ? 'Agendador'
-      : path === '/settings' ? 'Configurações'
-      : path === '/oauth/callback' ? 'Conectando ao YouTube'
-      : /^\/project\/[^/]+\/video\/[^/]+\/editor/.test(path) ? 'Editor de vídeo'
-      : path.startsWith('/project/') ? 'Projeto'
-      : 'Página não encontrada';
+      path === '/' ? strings.pages.home
+      : path === '/projects' ? strings.pages.projects
+      : path === '/scheduler' ? strings.pages.scheduler
+      : path === '/settings' ? strings.pages.settings
+      : path === '/oauth/callback' ? strings.pages.oauth
+      : /^\/project\/[^/]+\/video\/[^/]+\/editor/.test(path) ? strings.pages.videoEditor
+      : path.startsWith('/project/') ? strings.pages.project
+      : strings.pages.notFound;
     document.title = `${page} · DarkStream`;
   }, [location.pathname]);
 
@@ -46,83 +47,75 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const isAutoPilotActive = !isAutoPilotIdle && !isAutoPilotDone && !isAutoPilotStandby;
   // Rótulo em português, sem o jargão cru do status interno.
   const autoPilotLabel = isAutoPilotIdle
-    ? 'Parado'
+    ? strings.nav.autopilotIdle
     : isAutoPilotDone
-      ? 'Concluído'
+      ? strings.nav.autopilotDone
       : autoPilotStatus
-          .replace(/^STANDBY:\s*/, 'Pausado por erro: ')
+          .replace(/^STANDBY:\s*/, `${strings.nav.autopilotError}: `)
           .replace(/^Auto-Pilot:\s*/, '')
-          .replace(/^Iniciando Auto-Pilot:\s*/, 'Iniciando: ');
+          .replace(/^Iniciando Auto-Pilot:\s*/, `${strings.nav.autopilotStarting}: `);
 
   return (
-    <div className="flex h-screen bg-[#020617] text-slate-200 overflow-hidden font-sans selection:bg-orange-500/30 selection:text-orange-200">
-      <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[120] focus:bg-orange-600 focus:text-white focus:px-4 focus:py-2 focus:rounded-lg focus:font-bold">
-        Pular para o conteúdo
+    <div className="flex h-screen overflow-hidden bg-background font-sans text-foreground selection:bg-brand/30 selection:text-strong">
+      <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[120] focus:rounded-lg focus:bg-brand-strong focus:px-4 focus:py-2 focus:font-bold focus:text-brand-foreground">
+        {strings.common.skipToContent}
       </a>
-      {/* Optimized Background: Using Radial Gradients instead of heavy Blur filters for Mobile Performance */}
-      <div 
-        className="fixed inset-0 pointer-events-none z-0" 
-        style={{
-            background: `
-                radial-gradient(circle at 0% 0%, rgba(124, 45, 18, 0.08) 0%, transparent 40%),
-                radial-gradient(circle at 100% 100%, rgba(120, 53, 15, 0.08) 0%, transparent 40%)
-            `
-        }}
-      ></div>
+      {/* Glow de fundo leve (radial gradients, sem blur pesado no mobile). */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 bg-page-glow"></div>
 
       {/* MOBILE HEADER */}
-      <div className="md:hidden fixed top-0 left-0 right-0 z-40 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 p-4 flex items-center justify-between">
+      <div className="fixed left-0 right-0 top-0 z-40 flex items-center justify-between border-b border-border bg-surface/90 p-4 backdrop-blur-md md:hidden">
         <div className="flex items-center gap-3">
-          <div className="relative flex items-center justify-center w-8 h-8 bg-gradient-to-br from-orange-600 to-amber-600 rounded-lg shadow-lg shadow-orange-500/20">
-            <Youtube className="w-5 h-5 text-white" />
+          <div className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-brand-gradient shadow-lg shadow-brand/20">
+            <Youtube className="h-5 w-5 text-brand-foreground" />
           </div>
-          <span className="font-bold tracking-tight text-white">DarkStream</span>
+          <span className="font-display font-bold tracking-tight text-strong">{strings.brand.name}</span>
         </div>
         <button
           type="button"
           onClick={toggleMenu}
           aria-expanded={isMobileMenuOpen}
           aria-controls="menu-principal"
-          aria-label={isMobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-slate-300 hover:text-white bg-slate-800/50 rounded-lg active:scale-95 transition-transform"
+          aria-label={isMobileMenuOpen ? strings.nav.closeMenu : strings.nav.openMenu}
+          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg bg-secondary/50 p-2 text-muted-foreground transition-transform hover:text-foreground active:scale-95"
         >
-          {isMobileMenuOpen ? <X aria-hidden="true" className="w-6 h-6" /> : <Menu aria-hidden="true" className="w-6 h-6" />}
+          {isMobileMenuOpen ? <X aria-hidden="true" className="h-6 w-6" /> : <Menu aria-hidden="true" className="h-6 w-6" />}
         </button>
       </div>
 
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm md:hidden" onClick={() => setIsMobileMenuOpen(false)}></div>
+        <div className="fixed inset-0 z-30 bg-background/80 backdrop-blur-sm md:hidden" onClick={() => setIsMobileMenuOpen(false)}></div>
       )}
 
       {/* SIDEBAR */}
-      <aside id="menu-principal" aria-label="Menu principal" className={`
-        fixed inset-y-0 left-0 z-40 w-72 bg-slate-900/95 md:bg-slate-900/40 backdrop-blur-xl border-r border-slate-800/60 
-        transform transition-[transform,visibility] duration-300 ease-in-out md:translate-x-0 md:visible md:pointer-events-auto md:static md:flex flex-col flex-shrink-0
+      <aside id="menu-principal" aria-label={strings.nav.mainMenu} className={`
+        fixed inset-y-0 left-0 z-40 w-72 bg-surface/95 backdrop-blur-xl md:static md:flex md:visible md:translate-x-0 md:pointer-events-auto md:flex-shrink-0 md:flex-col md:bg-surface/40 border-r border-border/60
+        transform transition-[transform,visibility] duration-300 ease-in-out
         ${isMobileMenuOpen ? 'translate-x-0 visible' : '-translate-x-full invisible pointer-events-none'}
       `}>
-        <div className="p-8 flex items-center gap-3 hidden md:flex">
-          <div className="relative flex items-center justify-center w-10 h-10 bg-gradient-to-br from-orange-600 to-amber-600 rounded-xl shadow-lg shadow-orange-500/20">
-            <Youtube className="w-6 h-6 text-white" />
+        <div className="hidden items-center gap-3 p-8 md:flex">
+          <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-brand-gradient shadow-lg shadow-brand/20">
+            <Youtube className="h-6 w-6 text-brand-foreground" />
           </div>
           <div>
-            <p className="text-xl font-bold tracking-tight text-white leading-none">DarkStream</p>
-            <span className="text-xs uppercase tracking-widest text-orange-400 font-semibold">Automação com IA</span>
+            <p className="font-display text-xl font-bold leading-none tracking-tight text-strong">{strings.brand.name}</p>
+            <span className="text-xs font-semibold uppercase tracking-widest text-brand">{strings.brand.tagline}</span>
           </div>
         </div>
 
         <div className="h-20 md:hidden"></div>
 
-        <div className="px-4 mb-6">
-            <div role="status" aria-live="polite" aria-label={`Status do piloto automático: ${autoPilotLabel}`} title={autoPilotLabel} className={`border rounded-lg p-3 flex items-center justify-between gap-2 transition-colors ${isAutoPilotActive ? 'bg-orange-500/10 border-orange-500/30' : isAutoPilotStandby ? 'bg-amber-500/10 border-amber-500/30' : 'bg-slate-800/50 border-slate-700/50'}`}>
+        <div className="mb-6 px-4">
+            <div role="status" aria-live="polite" aria-label={`${strings.nav.autopilot}: ${autoPilotLabel}`} title={autoPilotLabel} className={`flex items-center justify-between gap-2 rounded-lg border p-3 transition-colors ${isAutoPilotActive ? 'border-brand/30 bg-brand/10' : isAutoPilotStandby ? 'border-warning/30 bg-warning/10' : 'border-border/70 bg-secondary/50'}`}>
                 <div className="flex items-center gap-2 overflow-hidden">
-                    <div aria-hidden="true" className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${isAutoPilotActive ? 'bg-orange-500 animate-pulse' : isAutoPilotStandby ? 'bg-amber-500' : 'bg-slate-500'}`}></div>
-                    <span className="text-sm text-slate-300 truncate"><span className="font-semibold text-slate-200">Piloto automático:</span> {autoPilotLabel}</span>
+                    <div aria-hidden="true" className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${isAutoPilotActive ? 'animate-pulse bg-brand' : isAutoPilotStandby ? 'bg-warning' : 'bg-subtle'}`}></div>
+                    <span className="truncate text-sm text-muted-foreground"><span className="font-semibold text-foreground">{strings.nav.autopilot}:</span> {autoPilotLabel}</span>
                 </div>
-                {isAutoPilotActive ? <Bot aria-hidden="true" className="w-4 h-4 flex-shrink-0 text-orange-500 animate-bounce" /> : <Zap aria-hidden="true" className={`w-4 h-4 flex-shrink-0 ${isAutoPilotStandby ? 'text-amber-500' : 'text-slate-500'}`} />}
+                {isAutoPilotActive ? <Bot aria-hidden="true" className="h-4 w-4 flex-shrink-0 animate-bounce text-brand" /> : <Zap aria-hidden="true" className={`h-4 w-4 flex-shrink-0 ${isAutoPilotStandby ? 'text-warning' : 'text-subtle'}`} />}
             </div>
         </div>
 
-        <nav aria-label="Navegação principal" className="flex-1 px-4 space-y-1.5">
+        <nav aria-label={strings.nav.navigation} className="flex-1 space-y-1.5 px-4">
           {navItems.map((item) => {
             const isActive = location.pathname === item.path || (item.path === '/projects' && location.pathname.includes('/project/'));
             return (
@@ -131,40 +124,38 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 to={item.path}
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className={`group flex min-h-[48px] items-center space-x-3 px-4 py-3.5 rounded-xl transition-all duration-200 relative overflow-hidden ${
-                  isActive 
-                    ? 'bg-orange-600/10 text-white shadow-inner shadow-orange-500/10 border border-orange-500/20' 
-                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 border border-transparent'
+                className={`group relative flex min-h-[48px] items-center space-x-3 overflow-hidden rounded-xl px-4 py-3.5 transition-all duration-200 ${
+                  isActive
+                    ? 'border border-brand/20 bg-brand/10 text-foreground shadow-inner shadow-brand/10'
+                    : 'border border-transparent text-muted-foreground hover:bg-secondary/50 hover:text-strong'
                 }`}
               >
-                {isActive && <div className="absolute left-0 top-0 bottom-0 w-1 bg-orange-500 rounded-r-full"></div>}
-                <item.icon className={`w-5 h-5 transition-colors ${isActive ? 'text-orange-400' : 'text-slate-500 group-hover:text-slate-300'}`} />
+                {isActive && <div className="absolute bottom-0 left-0 top-0 w-1 rounded-r-full bg-brand"></div>}
+                <item.icon className={`h-5 w-5 transition-colors ${isActive ? 'text-brand' : 'text-subtle group-hover:text-muted-foreground'}`} />
                 <span className="font-medium tracking-wide">{item.label}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-800/60">
+        <div className="border-t border-border/60 p-4">
           <Link
             to="/settings"
             aria-current={location.pathname === '/settings' ? 'page' : undefined}
             onClick={() => setIsMobileMenuOpen(false)}
-            className={`flex min-h-[48px] items-center space-x-3 px-4 py-3 w-full rounded-xl group transition-all ${location.pathname === '/settings' ? 'bg-slate-800 text-white border border-orange-500/20' : 'text-slate-400 hover:text-white hover:bg-slate-800/50 border border-transparent'}`}
+            className={`group flex min-h-[48px] w-full items-center space-x-3 rounded-xl px-4 py-3 transition-all ${location.pathname === '/settings' ? 'border border-brand/20 bg-secondary text-foreground' : 'border border-transparent text-muted-foreground hover:bg-secondary/50 hover:text-foreground'}`}
           >
-            <Settings className={`w-5 h-5 transition-transform duration-500 ${location.pathname === '/settings' ? 'rotate-90 text-orange-400' : 'group-hover:rotate-90'}`} />
-            <span className="font-medium">Configurações</span>
+            <Settings className={`h-5 w-5 transition-transform duration-500 ${location.pathname === '/settings' ? 'rotate-90 text-brand' : 'group-hover:rotate-90'}`} />
+            <span className="font-medium">{strings.nav.settings}</span>
           </Link>
         </div>
       </aside>
 
-      <main id="conteudo" tabIndex={-1} className="flex-1 overflow-y-auto relative scroll-smooth pt-16 md:pt-0 outline-none">
+      <main id="conteudo" tabIndex={-1} className="relative flex-1 overflow-y-auto scroll-smooth pt-16 outline-none md:pt-0">
         {!supabase && (
-          <div className="bg-amber-500/10 border-b border-amber-500/30 text-amber-200 text-sm px-4 md:px-8 py-2.5 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            <span>
-              A nuvem não está conectada neste ambiente: seus projetos ficam salvos só neste navegador e a conexão com o YouTube está desativada. Para ativar, é preciso configurar a conexão nas configurações de publicação do site.
-            </span>
+          <div className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2.5 text-sm text-warning md:px-8">
+            <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+            <span>{strings.layout.cloudOffline}</span>
           </div>
         )}
         <YoutubeReconnectBanner />

@@ -7,6 +7,60 @@
 export const strings = {
   appName: 'DarkStream AI',
 
+  brand: {
+    name: 'DarkStream',
+    fullName: 'DarkStream AI',
+    tagline: 'Automação com IA',
+  },
+
+  common: {
+    loading: 'Carregando…',
+    skipToContent: 'Pular para o conteúdo',
+    retry: 'Tentar novamente',
+    cancel: 'Cancelar',
+    save: 'Salvar',
+    close: 'Fechar',
+  },
+
+  nav: {
+    mainMenu: 'Menu principal',
+    navigation: 'Navegação principal',
+    home: 'Início',
+    projects: 'Projetos',
+    scheduler: 'Agendador',
+    settings: 'Configurações',
+    openMenu: 'Abrir menu',
+    closeMenu: 'Fechar menu',
+    autopilot: 'Piloto automático',
+    autopilotIdle: 'Parado',
+    autopilotDone: 'Concluído',
+    autopilotError: 'Pausado por erro',
+    autopilotStarting: 'Iniciando',
+  },
+
+  pages: {
+    home: 'Início',
+    projects: 'Projetos',
+    scheduler: 'Agendador',
+    settings: 'Configurações',
+    oauth: 'Conectando ao YouTube',
+    videoEditor: 'Editor de vídeo',
+    project: 'Projeto',
+    notFound: 'Página não encontrada',
+  },
+
+  notFound: {
+    code: '404',
+    title: 'Página não encontrada',
+    body: 'O endereço que você abriu não existe neste app.',
+    back: 'Voltar ao início',
+  },
+
+  layout: {
+    cloudOffline:
+      'A nuvem não está conectada neste ambiente: seus projetos ficam salvos só neste navegador e a conexão com o YouTube está desativada. Para ativar, é preciso configurar a conexão nas configurações de publicação do site.',
+  },
+
   login: {
     title: 'Entrar no DarkStream',
     subtitle: 'Automação de vídeos com IA — acesso restrito ao dono da conta.',
