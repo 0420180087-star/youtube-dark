@@ -293,7 +293,7 @@ export const AutomationHealth: React.FC = () => {
           <span role="status" className="text-xs text-slate-300">
             {isChecking ? 'Verificando…' : verifiedAt ? `Verificado às ${verifiedAt}` : ''}
           </span>
-          <button
+          <button type="button"
             onClick={runChecks}
             disabled={isChecking}
             aria-label="Reverificar a saúde da automação"

@@ -477,7 +477,7 @@ export const Settings: React.FC = () => {
                                     </span>
                                 )}
 
-                                <button
+                                <button type="button"
                                     onClick={testWhatAutomationSees}
                                     disabled={isTesting || !user?.email}
                                     className="text-xs min-h-[40px] px-3 py-2 rounded-lg border border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-50 flex items-center gap-1.5"
@@ -489,7 +489,7 @@ export const Settings: React.FC = () => {
                                     disponível: se a sessão Google tiver vencido,
                                     é este clique que renova e reenvia. */}
                                 {cloudSync !== 'synced' && (
-                                    <button
+                                    <button type="button"
                                         onClick={() => syncToCloud(apiKeys, pexelsKey, true)}
                                         disabled={isSyncing}
                                         className="text-xs min-h-[40px] px-3 py-2 rounded-lg border border-orange-500/40 bg-orange-500/10 text-orange-200 hover:bg-orange-500/20 disabled:opacity-50 flex items-center gap-1.5"

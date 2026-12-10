@@ -341,7 +341,7 @@ export const LocalAgentsPanel: React.FC = () => {
             {updatedAt ? `Atualizado às ${updatedAt} · atualiza sozinho a cada 30 segundos` : 'Carregando o estado dos agentes…'}
           </p>
         </div>
-        <button
+        <button type="button"
           onClick={() => void refresh()}
           disabled={!email || loading}
           className="min-h-[44px] px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 text-sm flex items-center gap-2 disabled:opacity-50"
@@ -414,7 +414,7 @@ export const LocalAgentsPanel: React.FC = () => {
               ))}
               </select>
             </div>
-            <button
+            <button type="button"
               onClick={() => void handleCreate()}
               disabled={!email || creating}
               className="min-h-[44px] px-4 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg font-medium text-sm disabled:opacity-50 flex items-center justify-center gap-2"
@@ -439,7 +439,7 @@ export const LocalAgentsPanel: React.FC = () => {
                     onFocus={(e) => e.currentTarget.select()}
                     className="flex-1 min-h-[44px] px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-emerald-200 font-mono text-sm"
                   />
-                  <button onClick={copyKey} aria-label="Copiar a chave do agente" className="min-h-[44px] px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-lg border border-slate-700 flex items-center gap-2 text-sm">
+                  <button type="button" onClick={copyKey} aria-label="Copiar a chave do agente" className="min-h-[44px] px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-lg border border-slate-700 flex items-center gap-2 text-sm">
                     {copied ? <Check aria-hidden="true" className="w-4 h-4 text-emerald-400" /> : <Copy aria-hidden="true" className="w-4 h-4" />} {copied ? 'Copiado' : 'Copiar chave'}
                   </button>
                 </div>
@@ -450,10 +450,10 @@ export const LocalAgentsPanel: React.FC = () => {
 {'DSK_GATEWAY=' + GATEWAY_URL + '\nDSK_KEY=' + createdKey.key}
                 </pre>
                 <div className="flex flex-wrap gap-2">
-                  <button onClick={copyConfigBlock} aria-label="Copiar o bloco de configuração do agente" className="min-h-[44px] px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-lg border border-slate-700 flex items-center gap-2 text-sm">
+                  <button type="button" onClick={copyConfigBlock} aria-label="Copiar o bloco de configuração do agente" className="min-h-[44px] px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-lg border border-slate-700 flex items-center gap-2 text-sm">
                     {copiedBlock ? <Check aria-hidden="true" className="w-4 h-4 text-emerald-400" /> : <Copy aria-hidden="true" className="w-4 h-4" />} {copiedBlock ? 'Bloco copiado' : 'Copiar bloco de configuração'}
                   </button>
-                  <button
+                  <button type="button"
                     onClick={() => { setCreatedKey(null); setCopied(false); setCopiedBlock(false); setCopyError(''); }}
                     className="min-h-[44px] px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-medium text-sm"
                   >
@@ -499,7 +499,7 @@ export const LocalAgentsPanel: React.FC = () => {
                   </div>
                 </div>
                 {!agent.revoked_at && confirmRevokeId !== agent.id && (
-                  <button
+                  <button type="button"
                     onClick={() => setConfirmRevokeId(agent.id)}
                     aria-label={`Revogar a chave do agente ${agent.name}`}
                     className="self-start md:self-auto min-h-[44px] px-3 py-2 rounded-lg text-sm bg-red-500/10 text-red-200 border border-red-500/20 hover:bg-red-500/20 flex items-center gap-1.5"
@@ -511,8 +511,8 @@ export const LocalAgentsPanel: React.FC = () => {
                   <div role="alert" className="self-start md:self-auto space-y-2">
                     <p className="text-sm text-red-200">Revogar a chave “{agent.name}”? O agente para de puxar trabalhos imediatamente.</p>
                     <div className="flex gap-2">
-                      <button onClick={() => void handleRevoke(agent)} className="min-h-[44px] px-3 py-2 rounded-lg text-sm font-bold bg-red-600 hover:bg-red-500 text-white">Sim, revogar</button>
-                      <button onClick={() => setConfirmRevokeId(null)} className="min-h-[44px] px-3 py-2 rounded-lg text-sm bg-slate-800 hover:bg-slate-700 text-slate-100">Cancelar</button>
+                      <button type="button" onClick={() => void handleRevoke(agent)} className="min-h-[44px] px-3 py-2 rounded-lg text-sm font-bold bg-red-600 hover:bg-red-500 text-white">Sim, revogar</button>
+                      <button type="button" onClick={() => setConfirmRevokeId(null)} className="min-h-[44px] px-3 py-2 rounded-lg text-sm bg-slate-800 hover:bg-slate-700 text-slate-100">Cancelar</button>
                     </div>
                   </div>
                 )}
@@ -574,7 +574,7 @@ export const LocalAgentsPanel: React.FC = () => {
                 ? 'Roteiro: ' + (video.script.segments || []).length + ' segmentos · ' + (video.script.totalWords || 0) + ' palavras.'
                 : 'O vídeo precisa ter roteiro gerado antes de ir para a fila.'}
             </p>
-            <button
+            <button type="button"
               onClick={() => void handleQueue()}
               disabled={!email || queueing}
               className="min-h-[44px] px-4 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg font-medium text-sm disabled:opacity-50 flex items-center justify-center gap-2"
@@ -645,23 +645,23 @@ export const LocalAgentsPanel: React.FC = () => {
                       <a href={job.youtube_url} target="_blank" rel="noreferrer" aria-label="Abrir o vídeo no YouTube" className="min-h-[44px] inline-flex items-center px-2 text-sm font-medium text-red-300 hover:underline">YouTube</a>
                     )}
                     {canDownload && (
-                      <button onClick={() => void handleDownload(job)} className="min-h-[44px] px-3 py-2 rounded-lg text-sm bg-emerald-500/10 text-emerald-200 border border-emerald-500/20 hover:bg-emerald-500/20 flex items-center gap-1.5">
+                      <button type="button" onClick={() => void handleDownload(job)} className="min-h-[44px] px-3 py-2 rounded-lg text-sm bg-emerald-500/10 text-emerald-200 border border-emerald-500/20 hover:bg-emerald-500/20 flex items-center gap-1.5">
                         <Download aria-hidden="true" className="w-4 h-4" /> Baixar MP4
                       </button>
                     )}
                     {isActive && confirmCancelId !== job.id && (
-                      <button onClick={() => setConfirmCancelId(job.id)} aria-label={`Cancelar o trabalho ${job.id.slice(0, 8)}`} className="min-h-[44px] px-3 py-2 rounded-lg text-sm bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700">
+                      <button type="button" onClick={() => setConfirmCancelId(job.id)} aria-label={`Cancelar o trabalho ${job.id.slice(0, 8)}`} className="min-h-[44px] px-3 py-2 rounded-lg text-sm bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700">
                         Cancelar…
                       </button>
                     )}
                     {isActive && confirmCancelId === job.id && (
                       <span role="alert" className="flex flex-wrap items-center gap-2">
                         <span className="text-sm text-red-200">Cancelar este trabalho? O agente descarta na próxima verificação.</span>
-                        <button onClick={() => void handleCancel(job)} className="min-h-[44px] px-3 py-2 rounded-lg text-sm font-bold bg-red-600 hover:bg-red-500 text-white">Sim, cancelar</button>
-                        <button onClick={() => setConfirmCancelId(null)} className="min-h-[44px] px-3 py-2 rounded-lg text-sm bg-slate-800 hover:bg-slate-700 text-slate-100">Voltar</button>
+                        <button type="button" onClick={() => void handleCancel(job)} className="min-h-[44px] px-3 py-2 rounded-lg text-sm font-bold bg-red-600 hover:bg-red-500 text-white">Sim, cancelar</button>
+                        <button type="button" onClick={() => setConfirmCancelId(null)} className="min-h-[44px] px-3 py-2 rounded-lg text-sm bg-slate-800 hover:bg-slate-700 text-slate-100">Voltar</button>
                       </span>
                     )}
-                    <button onClick={() => void toggleDetails(job)} aria-label={expanded === job.id ? 'Fechar detalhes do trabalho' : 'Ver detalhes do trabalho'} aria-expanded={expanded === job.id} className="min-h-[44px] min-w-[44px] p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 flex items-center justify-center" title="Detalhes">
+                    <button type="button" onClick={() => void toggleDetails(job)} aria-label={expanded === job.id ? 'Fechar detalhes do trabalho' : 'Ver detalhes do trabalho'} aria-expanded={expanded === job.id} className="min-h-[44px] min-w-[44px] p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 flex items-center justify-center" title="Detalhes">
                       {expanded === job.id ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                     </button>
                   </div>

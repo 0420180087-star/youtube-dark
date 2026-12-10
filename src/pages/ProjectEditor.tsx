@@ -121,7 +121,7 @@ const EmptyState: React.FC<{ icon: React.ElementType; title: string; description
             </div>
             <h3 className="text-2xl font-bold text-white mb-3">{title}</h3>
             <p className="text-slate-400 max-w-md mb-8 leading-relaxed text-base">{description}</p>
-            <button onClick={onClick} disabled={isLoading} className="bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white px-8 py-4 rounded-xl font-bold shadow-[0_0_20px_rgba(249,115,22,0.3)] transition-all hover:scale-105 flex items-center gap-2 active:scale-95">
+            <button type="button" onClick={onClick} disabled={isLoading} className="bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white px-8 py-4 rounded-xl font-bold shadow-[0_0_20px_rgba(249,115,22,0.3)] transition-all hover:scale-105 flex items-center gap-2 active:scale-95">
                 {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Wand2 className="w-5 h-5" />}
                 {isLoading ? 'Processando…' : actionLabel}
             </button>
@@ -1827,7 +1827,7 @@ export const ProjectEditor: React.FC = () => {
                         <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Link do Vídeo</p>
                         <div className="flex items-center gap-2 bg-slate-900 p-2 rounded-lg border border-white/5">
                             <span className="text-xs text-slate-300 truncate flex-1">{showSuccessModal.url}</span>
-                            <button 
+                            <button type="button" 
                                 onClick={() => {
                                     navigator.clipboard.writeText(showSuccessModal.url);
                                     // Could add a temporary "Copied!" state here
@@ -1848,7 +1848,7 @@ export const ProjectEditor: React.FC = () => {
                         >
                             <ExternalLink className="w-5 h-5" /> Abrir no YouTube
                         </a>
-                        <button 
+                        <button type="button" 
                             onClick={() => setShowSuccessModal(null)}
                             className="w-full py-3 text-slate-400 hover:text-white font-medium transition-colors"
                         >
@@ -1957,7 +1957,7 @@ export const ProjectEditor: React.FC = () => {
                                 <p className="text-slate-400 text-sm">Por que o envio para o YouTube pode falhar?</p>
                             </div>
                         </div>
-                        <button onClick={() => setShowTroubleshooting(false)} className="p-2 hover:bg-white/10 rounded-full transition-colors">
+                        <button type="button" onClick={() => setShowTroubleshooting(false)} className="p-2 hover:bg-white/10 rounded-full transition-colors">
                             <X className="w-6 h-6 text-slate-400" />
                         </button>
                     </div>
@@ -2028,7 +2028,7 @@ export const ProjectEditor: React.FC = () => {
                     </div>
 
                     <div className="flex gap-3">
-                        <button 
+                        <button type="button" 
                             onClick={() => {
                                 if (project) updateProject(project.id, { isYoutubeConnected: false, youtubeChannelData: undefined });
                                 toast({ title: 'Sessão limpa', description: 'Reconecte o canal na aba Configurações do projeto.' });
@@ -2038,7 +2038,7 @@ export const ProjectEditor: React.FC = () => {
                         >
                             Resetar Conexão e Tentar Novamente
                         </button>
-                        <button 
+                        <button type="button" 
                             onClick={() => setShowTroubleshooting(false)}
                             className="px-6 py-3 bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 rounded-xl text-xs transition-all"
                         >
@@ -2097,7 +2097,7 @@ export const ProjectEditor: React.FC = () => {
                         </div>
                         
                         <div className="pt-2">
-                            <button 
+                            <button type="button" 
                                 onClick={() => {
                                     if (project) updateProject(project.id, { isYoutubeConnected: false, youtubeChannelData: undefined });
                                     toast({ title: 'Sessão limpa', description: 'Reconecte o canal na aba Configurações do projeto.' });
@@ -2110,28 +2110,30 @@ export const ProjectEditor: React.FC = () => {
                         </div>
                         
                         <div className="space-y-2">
-                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Seu Domínio Atual</label>
+                            <label htmlFor="cors-domain" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Seu Domínio Atual</label>
                             <div className="flex gap-2">
                                 <input 
+                                    id="cors-domain"
                                     readOnly 
                                     value={window.location.origin} 
                                     className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-green-400 font-mono text-xs"
                                 />
-                                <button 
+                                <button type="button" 
                                     onClick={() => {
                                         navigator.clipboard.writeText(window.location.origin);
                                         toast({ title: 'Domínio copiado', description: window.location.origin });
                                     }}
+                                    aria-label="Copiar domínio"
                                     className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700 transition-colors"
                                 >
-                                    <Copy className="w-4 h-4" />
+                                    <Copy className="w-4 h-4" aria-hidden="true" />
                                 </button>
                             </div>
                         </div>
 
                         <div className="pt-2">
                             <p className="text-xs text-slate-400 mb-3">
-                                1. Vá em <a href="https://console.cloud.google.com/apis/credentials" target="_blank" className="text-blue-400 hover:underline">Google Cloud Console</a>.<br/>
+                                1. Vá em <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">Google Cloud Console</a>.<br/>
                                 2. Edite seu <b>ID do cliente OAuth 2.0</b>.<br/>
                                 3. Adicione o domínio acima em <b>"Origens JavaScript autorizadas"</b>.<br/>
                                 4. Clique em <b>Salvar</b> e aguarde 2-5 minutos.
@@ -2140,7 +2142,7 @@ export const ProjectEditor: React.FC = () => {
                     </div>
 
                     <div className="flex gap-3">
-                        <button 
+                        <button type="button" 
                             onClick={() => setShowCorsHelp(false)}
                             className="flex-1 py-3 bg-white text-black font-bold rounded-xl hover:bg-slate-200 transition-colors"
                         >
@@ -2153,7 +2155,7 @@ export const ProjectEditor: React.FC = () => {
 
         {(activeTab === 'script' || activeTab === 'audio') && isConfigModalOpen && createPortal(
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-                <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setIsConfigModalOpen(false)}></div>
+                <div aria-hidden="true" className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setIsConfigModalOpen(false)}></div>
                 <div role="dialog" aria-modal="true" aria-labelledby="editor-config-title" className="relative bg-[#0F1629] border border-white/10 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
                     <div className="bg-white/5 p-4 border-b border-white/5 flex justify-between items-center">
                         <h3 id="editor-config-title" className="font-bold text-white flex items-center gap-2"><Sliders className="w-5 h-5" aria-hidden="true" /> {activeTab === 'script' ? 'Configuração do roteiro' : 'Configuração da voz'}</h3>

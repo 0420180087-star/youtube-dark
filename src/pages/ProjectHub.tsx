@@ -299,7 +299,7 @@ export const ProjectHub: React.FC = () => {
     <div className="flex flex-col items-center justify-center h-full gap-3 text-slate-500">
       <span className="text-4xl">📂</span>
       <span className="text-sm">Projeto não encontrado.</span>
-      <button onClick={() => navigate('/projects')} className="text-orange-400 hover:underline text-sm">
+      <button type="button" onClick={() => navigate('/projects')} className="text-orange-400 hover:underline text-sm">
         Voltar para Projetos
       </button>
     </div>
@@ -627,7 +627,7 @@ export const ProjectHub: React.FC = () => {
                             {project.description || "Sem descrição."}
                         </div>
                         {project.description && project.description.length > 200 && (
-                            <button 
+                            <button type="button" 
                                 onClick={() => setIsDescriptionExpanded(!isDescriptionExpanded)}
                                 className="mt-1 min-h-[40px] text-sm font-bold text-orange-400 hover:text-orange-300 flex items-center gap-1 transition-colors"
                             >
@@ -762,7 +762,7 @@ export const ProjectHub: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {/* Create New Video Card */}
-                    <button
+                    <button type="button"
                         onClick={handleOpenVideoModal}
                         className="border border-dashed border-slate-800 rounded-xl flex flex-col items-center justify-center p-6 text-slate-400 hover:text-orange-400 hover:border-orange-500/30 hover:bg-slate-900/30 transition-all group h-full min-h-[250px]"
                     >
@@ -912,7 +912,7 @@ export const ProjectHub: React.FC = () => {
                             </h3>
                             <p className="text-sm text-slate-300 mt-1">Receba conceitos de vídeo sob medida para o seu nicho. <span className="text-orange-300">Usa o contexto da Biblioteca automaticamente.</span></p>
                         </div>
-                        <button 
+                        <button type="button" 
                             onClick={handleGenerateIdeas}
                             disabled={isGeneratingIdeas}
                             className="w-full md:w-auto min-h-[44px] flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-lg shadow-orange-600/20 transition-all disabled:opacity-50 active:scale-95"
@@ -931,7 +931,7 @@ export const ProjectHub: React.FC = () => {
                                         <p className="text-sm text-slate-300 leading-relaxed mb-4">{idea.context}</p>
                                     </div>
                                     <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
-                                        <button 
+                                        <button type="button" 
                                             onClick={() => handleDismissIdea(idea)}
                                             className="min-h-[44px] text-sm text-slate-300 hover:text-red-300 px-3 py-1 rounded-lg hover:bg-red-500/10 transition-colors flex items-center gap-1.5"
                                             title="Descartar esta ideia"
@@ -939,7 +939,7 @@ export const ProjectHub: React.FC = () => {
                                         >
                                             <Ban aria-hidden="true" className="w-4 h-4" /> Descartar
                                         </button>
-                                        <button 
+                                        <button type="button" 
                                             onClick={() => handleUseIdea(idea)}
                                             aria-label={`Usar esta ideia: ${idea.topic}`}
                                             className="min-h-[44px] text-sm bg-orange-500/10 text-orange-300 px-3 py-1.5 rounded-lg border border-orange-500/20 hover:bg-orange-500 hover:text-white transition-all flex items-center gap-1.5 font-bold"
@@ -1010,7 +1010,7 @@ export const ProjectHub: React.FC = () => {
                                                 </span>
                                             </td>
                                             <td className="px-4 sm:px-6 py-3 text-right">
-                                                <button 
+                                                <button type="button" 
                                                     onClick={() => handleRestoreIdea(idea)}
                                                     aria-label={`Restaurar ideia: ${idea.topic}`}
                                                     className="min-h-[40px] px-2 text-sm text-slate-300 hover:text-white hover:underline flex items-center justify-end gap-1.5 ml-auto rounded-lg"
@@ -1032,7 +1032,7 @@ export const ProjectHub: React.FC = () => {
                                                 </span>
                                             </td>
                                             <td className="px-4 sm:px-6 py-3 text-right">
-                                                <button 
+                                                <button type="button" 
                                                     onClick={() => handleRemoveLegacyHistory(idea)}
                                                     aria-label={`Remover da lista de exclusões: ${idea}`}
                                                     className="min-h-[40px] px-2 text-sm text-red-300 hover:text-red-200 hover:underline flex items-center justify-end gap-1.5 ml-auto rounded-lg"
@@ -1065,7 +1065,7 @@ export const ProjectHub: React.FC = () => {
                             A IA usa esse contexto nas ideias e na identidade visual das thumbnails.
                         </p>
                     </div>
-                    <button 
+                    <button type="button" 
                         onClick={() => setIsLibraryModalOpen(true)}
                         className="min-h-[44px] bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-lg shadow-orange-600/20 transition-all flex items-center gap-2 flex-shrink-0"
                     >
@@ -1075,7 +1075,7 @@ export const ProjectHub: React.FC = () => {
 
                 {/* Quick-add suggestions */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <button 
+                    <button type="button" 
                         onClick={() => { setNewItemType('youtube_channel'); setNewItemTitle(''); setNewItemContent(''); setIsLibraryModalOpen(true); }}
                         className="flex items-center gap-3 p-3 bg-red-500/5 border border-red-500/20 rounded-xl hover:bg-red-500/10 transition-colors text-left group"
                     >
@@ -1085,7 +1085,7 @@ export const ProjectHub: React.FC = () => {
                             <p className="text-sm text-slate-400">Analise o estilo de outros canais para se inspirar</p>
                         </div>
                     </button>
-                    <button 
+                    <button type="button" 
                         onClick={() => { setNewItemType('reference'); setNewItemTitle('Identidade Visual'); setNewItemContent(''); setIsLibraryModalOpen(true); }}
                         className="flex items-center gap-3 p-3 bg-purple-500/5 border border-purple-500/20 rounded-xl hover:bg-purple-500/10 transition-colors text-left group"
                     >
@@ -1095,7 +1095,7 @@ export const ProjectHub: React.FC = () => {
                             <p className="text-sm text-slate-400">Cores, fontes e estilo do canal para thumbnails</p>
                         </div>
                     </button>
-                    <button 
+                    <button type="button" 
                         onClick={() => { setNewItemType('text'); setNewItemTitle(''); setNewItemContent(''); setIsLibraryModalOpen(true); }}
                         className="flex items-center gap-3 p-3 bg-blue-500/5 border border-blue-500/20 rounded-xl hover:bg-blue-500/10 transition-colors text-left group"
                     >
@@ -1227,7 +1227,7 @@ export const ProjectHub: React.FC = () => {
                         
                         <div>
                             {project.youtubeChannelData ? (
-                                <button 
+                                <button type="button" 
                                     onClick={() => setIsDisconnectConfirmOpen(true)}
                                     className="min-h-[44px] flex items-center gap-2 px-4 py-2 bg-red-500/10 text-red-300 hover:bg-red-500/20 rounded-lg text-sm font-medium transition-colors border border-red-500/20 w-full justify-center md:w-auto"
                                 >
@@ -1235,7 +1235,7 @@ export const ProjectHub: React.FC = () => {
                                     Desconectar
                                 </button>
                             ) : (
-                                <button 
+                                <button type="button" 
                                     onClick={handleConnectChannel}
                                     disabled={!user || isAuthLoading}
                                     className="min-h-[44px] flex items-center gap-2 px-6 py-2.5 bg-white text-black hover:bg-slate-200 rounded-lg text-sm font-bold transition-colors shadow-lg shadow-white/5 disabled:opacity-50 w-full justify-center md:w-auto"
@@ -1468,7 +1468,7 @@ export const ProjectHub: React.FC = () => {
                                             <option key={v.id} value={v.id}>{v.label}</option>
                                         ))}
                                     </select>
-                                    <button 
+                                    <button type="button" 
                                         onClick={handlePreviewVoice}
                                         disabled={isPreviewingVoice}
                                         title="Ouvir prévia da voz"
@@ -1798,7 +1798,7 @@ export const ProjectHub: React.FC = () => {
 
                         <div className="pt-2">
                             <div className="flex items-center gap-3">
-                                <button 
+                                <button type="button" 
                                     onClick={handleSaveSettings}
                                     disabled={isSaving || !hasUnsavedChanges}
                                     className="min-h-[44px] flex items-center gap-2 bg-orange-600 hover:bg-orange-500 text-white px-6 py-2.5 rounded-lg font-bold shadow-lg shadow-orange-600/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed w-full justify-center md:w-auto active:scale-95"
@@ -1827,7 +1827,7 @@ export const ProjectHub: React.FC = () => {
                                     <p className="text-white font-medium">Excluir projeto</p>
                                     <p className="text-sm text-red-100/80">Remove permanentemente este projeto e todos os vídeos dele.</p>
                                 </div>
-                                <button 
+                                <button type="button" 
                                     onClick={handleDeleteProject}
                                     className="min-h-[44px] px-4 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/30 rounded-lg text-sm font-bold transition-colors flex items-center gap-2 w-full justify-center md:w-auto"
                                 >
@@ -1865,7 +1865,7 @@ export const ProjectHub: React.FC = () => {
         {/* Create Video Modal (Portal) */}
         {isVideoModalOpen && createPortal(
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsVideoModalOpen(false)}></div>
+                <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsVideoModalOpen(false)}></div>
                 <div role="dialog" aria-modal="true" aria-labelledby="hub-video-modal-title" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh] outline-none">
                     <div className="bg-slate-900/50 p-6 border-b border-slate-800 flex justify-between items-center">
                         <h2 id="hub-video-modal-title" className="text-xl font-bold text-white">Criar novo vídeo</h2>
@@ -1922,7 +1922,7 @@ export const ProjectHub: React.FC = () => {
         {/* Create Library Item Modal (Portal) */}
         {isLibraryModalOpen && createPortal(
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsLibraryModalOpen(false)}></div>
+                <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsLibraryModalOpen(false)}></div>
                 <div role="dialog" aria-modal="true" aria-labelledby="hub-library-modal-title" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh] outline-none">
                     <div className="bg-slate-900/50 p-6 border-b border-slate-800 flex justify-between items-center">
                         <h2 id="hub-library-modal-title" className="text-xl font-bold text-white">Adicionar item à biblioteca</h2>
@@ -2046,7 +2046,7 @@ export const ProjectHub: React.FC = () => {
         {/* Delete Video Confirmation Modal (Portal) */}
         {videoToDelete && createPortal(
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setVideoToDelete(null)}></div>
+                <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setVideoToDelete(null)}></div>
                 <div role="alertdialog" aria-modal="true" aria-labelledby="hub-delete-video-title" aria-describedby="hub-delete-video-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
                     <div className="p-6 text-center">
                         <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-500/20">
@@ -2057,13 +2057,13 @@ export const ProjectHub: React.FC = () => {
                             Tem certeza que deseja excluir este vídeo? Esta ação não pode ser desfeita e todos os dados associados serão perdidos.
                         </p>
                         <div className="flex gap-3">
-                            <button 
+                            <button type="button" 
                                 onClick={() => setVideoToDelete(null)} 
                                 className="flex-1 min-h-[44px] px-4 py-3 rounded-xl border border-slate-700 text-slate-200 hover:bg-slate-800 transition-colors font-medium"
                             >
                                 Cancelar
                             </button>
-                            <button 
+                            <button type="button" 
                                 onClick={confirmDeleteVideo} 
                                 className="flex-1 min-h-[44px] bg-red-600 hover:bg-red-500 text-white px-6 py-3 rounded-xl font-bold shadow-lg transition-all active:scale-95"
                             >
@@ -2079,7 +2079,7 @@ export const ProjectHub: React.FC = () => {
         {/* Delete Project Confirmation Modal (Portal) */}
         {isDeletingProject && createPortal(
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsDeletingProject(false)}></div>
+                <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsDeletingProject(false)}></div>
                 <div role="alertdialog" aria-modal="true" aria-labelledby="hub-delete-project-title" aria-describedby="hub-delete-project-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
                     <div className="p-6 text-center">
                         <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-500/20">
@@ -2090,13 +2090,13 @@ export const ProjectHub: React.FC = () => {
                             Tem certeza que deseja excluir o projeto <span className="text-white font-bold">"{project.title}"</span>? Esta ação é irreversível e excluirá permanentemente todos os vídeos e dados associados.
                         </p>
                         <div className="flex gap-3">
-                            <button 
+                            <button type="button" 
                                 onClick={() => setIsDeletingProject(false)} 
                                 className="flex-1 min-h-[44px] px-4 py-3 rounded-xl border border-slate-700 text-slate-200 hover:bg-slate-800 transition-colors font-medium"
                             >
                                 Cancelar
                             </button>
-                            <button 
+                            <button type="button" 
                                 onClick={confirmDeleteProject} 
                                 className="flex-1 min-h-[44px] bg-red-600 hover:bg-red-500 text-white px-6 py-3 rounded-xl font-bold shadow-lg transition-all active:scale-95"
                             >
@@ -2112,7 +2112,7 @@ export const ProjectHub: React.FC = () => {
         {/* Delete Library Item Confirmation Modal (Portal) */}
         {libraryItemToDelete && createPortal(
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setLibraryItemToDelete(null)}></div>
+                <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setLibraryItemToDelete(null)}></div>
                 <div role="alertdialog" aria-modal="true" aria-labelledby="hub-delete-library-title" aria-describedby="hub-delete-library-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-orange-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
                     <div className="p-6 text-center">
                         <div className="w-16 h-16 bg-orange-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-orange-500/20">
@@ -2123,13 +2123,13 @@ export const ProjectHub: React.FC = () => {
                             Deseja remover este item da sua base de conhecimento? O AI Brainstorming não terá mais acesso a este contexto.
                         </p>
                         <div className="flex gap-3">
-                            <button 
+                            <button type="button" 
                                 onClick={() => setLibraryItemToDelete(null)} 
                                 className="flex-1 min-h-[44px] px-4 py-3 rounded-xl border border-slate-700 text-slate-200 hover:bg-slate-800 transition-colors font-medium"
                             >
                                 Cancelar
                             </button>
-                            <button 
+                            <button type="button" 
                                 onClick={confirmDeleteLibraryItem} 
                                 className="flex-1 min-h-[44px] bg-orange-600 hover:bg-orange-500 text-white px-6 py-3 rounded-xl font-bold shadow-lg transition-all active:scale-95"
                             >
@@ -2144,7 +2144,7 @@ export const ProjectHub: React.FC = () => {
         {/* Disconnect Channel Confirmation Modal (Portal) */}
         {isDisconnectConfirmOpen && createPortal(
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsDisconnectConfirmOpen(false)}></div>
+                <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsDisconnectConfirmOpen(false)}></div>
                 <div role="alertdialog" aria-modal="true" aria-labelledby="hub-disconnect-title" aria-describedby="hub-disconnect-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
                     <div className="p-6 text-center">
                         <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-500/20">
@@ -2168,7 +2168,7 @@ export const ProjectHub: React.FC = () => {
         {/* Remove Legacy History Confirmation Modal (Portal) */}
         {legacyIdeaToRemove && createPortal(
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setLegacyIdeaToRemove(null)}></div>
+                <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setLegacyIdeaToRemove(null)}></div>
                 <div role="alertdialog" aria-modal="true" aria-labelledby="hub-legacy-remove-title" aria-describedby="hub-legacy-remove-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-orange-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
                     <div className="p-6 text-center">
                         <div className="w-16 h-16 bg-orange-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-orange-500/20">

@@ -51,7 +51,7 @@ const EmptyState: React.FC<{
     </div>
     <h3 className="text-2xl font-bold text-white mb-3">{title}</h3>
     <p className="text-slate-400 max-w-md mb-8 leading-relaxed text-base">{description}</p>
-    <button onClick={onClick} disabled={isLoading}
+    <button type="button" onClick={onClick} disabled={isLoading}
       className="min-h-[44px] bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white px-8 py-4 rounded-xl font-bold flex items-center gap-2 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">
       {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Wand2 className="w-5 h-5" />}
       {isLoading ? 'Processando…' : actionLabel}
@@ -525,8 +525,8 @@ export const PublishTab: React.FC<PublishTabProps> = ({
         <div className="w-12 h-12 bg-orange-500/20 rounded-xl flex items-center justify-center mb-6">
           <Download className="w-6 h-6 text-orange-400" />
         </div>
-        <h3 className="text-2xl font-bold text-white mb-2">Local Export</h3>
-        <p className="text-slate-400 mb-6">Render the full video mix in-browser and download to your device.</p>
+        <h3 className="text-2xl font-bold text-white mb-2">Exportação local</h3>
+        <p className="text-slate-400 mb-6">Renderize o vídeo completo no navegador e baixe no seu dispositivo.</p>
       </div>
       <div className="space-y-4">
         {/* Thumbnail */}
@@ -534,21 +534,21 @@ export const PublishTab: React.FC<PublishTabProps> = ({
           <div className="relative group rounded-xl overflow-hidden border border-slate-700 shadow-lg aspect-video">
             <img src={video.thumbnailUrl} alt="Thumbnail" className="w-full h-full object-cover" />
             <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
-              <a href={video.thumbnailUrl} download={`${video.title}_thumb.jpg`}
+              <a href={video.thumbnailUrl} download={`${video.title}_thumb.jpg`} aria-label="Baixar thumbnail"
                 className="p-2 bg-white text-black rounded-full hover:scale-110 transition-transform">
-                <Download className="w-5 h-5" />
+                <Download className="w-5 h-5" aria-hidden="true" />
               </a>
-              <button onClick={onGenerateThumbnail} disabled={isGeneratingThumbnail}
+              <button type="button" onClick={onGenerateThumbnail} disabled={isGeneratingThumbnail} aria-label="Gerar nova thumbnail"
                 className="p-2 bg-white text-black rounded-full hover:scale-110 transition-transform">
-                {isGeneratingThumbnail ? <Loader2 className="w-5 h-5 animate-spin" /> : <RefreshCw className="w-5 h-5" />}
+                {isGeneratingThumbnail ? <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> : <RefreshCw className="w-5 h-5" aria-hidden="true" />}
               </button>
             </div>
           </div>
         ) : (
           <div className="space-y-3">
-            <button onClick={onGenerateThumbnail} disabled={isGeneratingThumbnail}
+            <button type="button" onClick={onGenerateThumbnail} disabled={isGeneratingThumbnail}
               className="w-full py-3 rounded-xl border border-white/10 text-slate-300 hover:bg-white/5 font-bold flex items-center justify-center gap-2">
-              {isGeneratingThumbnail ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />} Generate Thumb
+              {isGeneratingThumbnail ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <ImageIcon className="w-4 h-4" aria-hidden="true" />} Gerar thumbnail
             </button>
             {thumbnailError && (
               <div className="p-3 bg-orange-500/10 border border-orange-500/20 rounded-xl flex items-start gap-3">
@@ -556,8 +556,8 @@ export const PublishTab: React.FC<PublishTabProps> = ({
                 <div className="flex-1">
                   <p className="text-[10px] text-orange-400 font-medium">{thumbnailError}</p>
                   <div className="flex items-center gap-3 mt-1">
-                    <button onClick={onDismissThumbnailError} className="text-[9px] text-orange-500/70 underline">Dispensar</button>
-                    <button onClick={onShowThumbnailTroubleshooting} className="text-[9px] text-blue-400 font-bold flex items-center gap-1">
+                    <button type="button" onClick={onDismissThumbnailError} className="text-[9px] text-orange-500/70 underline">Dispensar</button>
+                    <button type="button" onClick={onShowThumbnailTroubleshooting} className="text-[9px] text-blue-400 font-bold flex items-center gap-1">
                       <HelpCircle className="w-3 h-3" /> Guia
                     </button>
                   </div>
@@ -567,11 +567,11 @@ export const PublishTab: React.FC<PublishTabProps> = ({
           </div>
         )}
 
-        <button onClick={onRenderAndDownload} disabled={isRenderingVideo}
+        <button type="button" onClick={onRenderAndDownload} disabled={isRenderingVideo}
           className="w-full py-4 rounded-xl bg-white text-black font-bold hover:bg-slate-200 transition-colors flex flex-col items-center justify-center gap-1 shadow-lg">
           <div className="flex items-center gap-2">
-            {isRenderingVideo ? <Loader2 className="w-5 h-5 animate-spin" /> : <Video className="w-5 h-5" />}
-            <span>{isRenderingVideo ? 'Rendering Video...' : 'Download Master File'}</span>
+            {isRenderingVideo ? <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> : <Video className="w-5 h-5" aria-hidden="true" />}
+            <span>{isRenderingVideo ? 'Renderizando vídeo…' : 'Baixar arquivo final'}</span>
           </div>
           {isRenderingVideo && <span className="text-[10px] font-mono text-slate-500">{renderStatus} ({renderProgress}%)</span>}
         </button>
@@ -584,13 +584,13 @@ export const PublishTab: React.FC<PublishTabProps> = ({
         <div className="w-12 h-12 bg-red-600/20 rounded-xl flex items-center justify-center mb-6">
           <Youtube className="w-6 h-6 text-red-500" />
         </div>
-        <h3 className="text-2xl font-bold text-white mb-2">YouTube Sync</h3>
-        <p className="text-slate-400 mb-6">Upload diretamente para o seu canal conectado.</p>
+        <h3 className="text-2xl font-bold text-white mb-2">Sincronizar com o YouTube</h3>
+        <p className="text-slate-400 mb-6">Envie diretamente para o seu canal conectado.</p>
 
         {/* Checklist */}
         <div className="grid grid-cols-2 gap-2 mb-6">
           {[
-            { label: 'Script', done: !!video.script },
+            { label: 'Roteiro', done: !!video.script },
             { label: 'Áudio', done: !!video.audioUrl },
             { label: 'Cenas', done: !!video.visualScenes?.length },
             { label: 'Thumb', done: !!video.thumbnailUrl },
@@ -605,46 +605,46 @@ export const PublishTab: React.FC<PublishTabProps> = ({
         </div>
 
         {/* Metadata editor */}
-        <button onClick={onGenerateMetadata} disabled={isGeneratingMetadata}
+        <button type="button" onClick={onGenerateMetadata} disabled={isGeneratingMetadata}
           className="w-full py-2.5 mb-4 rounded-xl border border-white/10 text-slate-300 hover:bg-white/5 text-xs font-bold flex items-center justify-center gap-2">
           {isGeneratingMetadata ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3 text-orange-400" />}
-          {isGeneratingMetadata ? 'Gerando SEO...' : 'Gerar SEO com IA'}
+          {isGeneratingMetadata ? 'Gerando SEO…' : 'Gerar SEO com IA'}
         </button>
 
         {video.videoMetadata && (
           <div className="space-y-3 mb-4 p-4 bg-black/40 rounded-xl border border-white/5">
             <div>
               <div className="flex justify-between items-center mb-1">
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Title</label>
+                <label htmlFor="publish-title" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Título</label>
                 <span className={`text-[10px] ${video.videoMetadata.youtubeTitle.length > 100 ? 'text-red-500' : 'text-slate-600'}`}>{video.videoMetadata.youtubeTitle.length}/100</span>
               </div>
-              <input className="w-full bg-transparent text-white font-bold text-sm border-b border-white/10 pb-1 focus:outline-none focus:border-orange-500 transition-colors"
+              <input id="publish-title" className="w-full bg-transparent text-white font-bold text-sm border-b border-white/10 pb-1 focus:outline-none focus:border-orange-500 transition-colors"
                 value={video.videoMetadata.youtubeTitle}
                 onChange={e => onUpdateVideoMetadata('youtubeTitle', e.target.value)} />
             </div>
             <div>
               <div className="flex justify-between items-center mb-1">
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Description</label>
+                <label htmlFor="publish-description" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Descrição</label>
                 <span className={`text-[10px] ${video.videoMetadata.youtubeDescription.length > 5000 ? 'text-red-500' : 'text-slate-600'}`}>{video.videoMetadata.youtubeDescription.length}/5000</span>
               </div>
-              <textarea className="w-full bg-transparent text-slate-400 text-xs h-24 resize-none focus:outline-none border border-transparent focus:border-orange-500/30 rounded p-1"
+              <textarea id="publish-description" className="w-full bg-transparent text-slate-400 text-xs h-24 resize-none focus:outline-none border border-transparent focus:border-orange-500/30 rounded p-1"
                 value={video.videoMetadata.youtubeDescription}
                 onChange={e => onUpdateVideoMetadata('youtubeDescription', e.target.value)} />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Visibility</label>
-                <select className="w-full bg-slate-900 text-slate-300 text-xs rounded border border-white/10 p-1.5 focus:outline-none focus:border-orange-500"
+                <label htmlFor="publish-visibility" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Visibilidade</label>
+                <select id="publish-visibility" className="w-full bg-slate-900 text-slate-300 text-xs rounded border border-white/10 p-1.5 focus:outline-none focus:border-orange-500"
                   value={video.videoMetadata.visibility || 'private'}
                   onChange={e => onUpdateVideoMetadata('visibility', e.target.value)}>
-                  <option value="public">Public</option>
-                  <option value="unlisted">Unlisted</option>
-                  <option value="private">Private</option>
+                  <option value="public">Público</option>
+                  <option value="unlisted">Não listado</option>
+                  <option value="private">Privado</option>
                 </select>
               </div>
               <div>
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Category</label>
-                <select className="w-full bg-slate-900 text-slate-300 text-xs rounded border border-white/10 p-1.5 focus:outline-none focus:border-orange-500"
+                <label htmlFor="publish-category" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Categoria</label>
+                <select id="publish-category" className="w-full bg-slate-900 text-slate-300 text-xs rounded border border-white/10 p-1.5 focus:outline-none focus:border-orange-500"
                   value={video.videoMetadata.categoryId || '24'}
                   onChange={e => onUpdateVideoMetadata('categoryId', e.target.value)}>
                   {YOUTUBE_CATEGORIES.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
@@ -652,23 +652,23 @@ export const PublishTab: React.FC<PublishTabProps> = ({
               </div>
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Format</label>
+              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Formato</span>
               <div className="flex items-center gap-2 h-[30px]">
-                <button onClick={() => onUpdateVideoMetadata('isShorts', true)}
+                <button type="button" onClick={() => onUpdateVideoMetadata('isShorts', true)}
                   className={`flex-1 h-full rounded text-[10px] font-bold transition-colors ${video.videoMetadata?.isShorts ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-400'}`}>
                   SHORTS
                 </button>
-                <button onClick={() => onUpdateVideoMetadata('isShorts', false)}
+                <button type="button" onClick={() => onUpdateVideoMetadata('isShorts', false)}
                   className={`flex-1 h-full rounded text-[10px] font-bold transition-colors ${!video.videoMetadata?.isShorts ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400'}`}>
                   VIDEO
                 </button>
               </div>
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1">
-                <Tag className="w-3 h-3" /> Tags
+              <label htmlFor="publish-tags" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1">
+                <Tag className="w-3 h-3" aria-hidden="true" /> Tags
               </label>
-              <input className="w-full bg-transparent text-slate-400 text-xs border-b border-white/10 pb-1 focus:outline-none focus:border-orange-500"
+              <input id="publish-tags" className="w-full bg-transparent text-slate-400 text-xs border-b border-white/10 pb-1 focus:outline-none focus:border-orange-500"
                 value={video.videoMetadata.tags?.join(', ') || ''}
                 onChange={e => onUpdateVideoMetadata('tags', e.target.value.split(',').map(t => t.trim()).filter(Boolean))}
                 placeholder="tag1, tag2..." />
@@ -682,7 +682,7 @@ export const PublishTab: React.FC<PublishTabProps> = ({
             <div className="flex justify-between text-[10px] text-slate-400 font-mono">
               <span className="flex items-center gap-1">
                 <Loader2 className="w-3 h-3 animate-spin" />
-                {isRenderingVideo ? 'Renderizando para Upload...' : 'Enviando para o YouTube...'}
+                {isRenderingVideo ? 'Renderizando para envio…' : 'Enviando para o YouTube…'}
               </span>
               <span>{isRenderingVideo ? renderProgress : uploadProgress}%</span>
             </div>
@@ -700,8 +700,8 @@ export const PublishTab: React.FC<PublishTabProps> = ({
             <div className="flex-1">
               <p className="text-xs text-red-400 font-medium">{uploadError}</p>
               <div className="flex items-center gap-3 mt-1">
-                <button onClick={onDismissUploadError} className="text-[10px] text-red-500/70 underline">Dispensar</button>
-                <button onClick={onShowTroubleshooting} className="text-[10px] text-blue-400 font-bold flex items-center gap-1">
+                <button type="button" onClick={onDismissUploadError} className="text-[10px] text-red-500/70 underline">Dispensar</button>
+                <button type="button" onClick={onShowTroubleshooting} className="text-[10px] text-blue-400 font-bold flex items-center gap-1">
                   <HelpCircle className="w-3 h-3" /> Guia de Solução
                 </button>
               </div>
@@ -728,7 +728,7 @@ export const PublishTab: React.FC<PublishTabProps> = ({
             <div className="p-4 bg-green-500/10 border border-green-500/20 rounded-xl flex flex-col items-center gap-3">
               <CheckCircle className="w-6 h-6 text-green-500" />
               <div className="text-center">
-                <p className="text-green-400 font-bold text-sm">Postado com Sucesso!</p>
+                <p className="text-green-400 font-bold text-sm">Postado com sucesso!</p>
                 <p className="text-[10px] text-green-500/70">Seu vídeo já está no YouTube.</p>
               </div>
               <div className="flex gap-2 w-full">
@@ -736,25 +736,25 @@ export const PublishTab: React.FC<PublishTabProps> = ({
                   className="flex-1 py-2 bg-white text-black rounded-lg text-xs font-bold flex items-center justify-center gap-2 hover:bg-slate-200">
                   <ExternalLink className="w-3 h-3" /> Ver no YouTube
                 </a>
-                <button onClick={() => navigator.clipboard.writeText(video.youtubeUrl!)}
+                <button type="button" onClick={() => navigator.clipboard.writeText(video.youtubeUrl!)}
                   className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 bg-white/10 text-white rounded-lg hover:bg-white/20" title="Copiar Link" aria-label="Copiar link do vídeo no YouTube">
                   <Copy className="w-4 h-4" />
                 </button>
               </div>
             </div>
             <div className="flex gap-2">
-              <button onClick={onRealUpload} disabled={isUploading || isRenderingVideo}
+              <button type="button" onClick={onRealUpload} disabled={isUploading || isRenderingVideo}
                 className="flex-1 py-3 rounded-xl border border-white/10 text-slate-500 hover:text-slate-300 text-xs font-medium">
                 Postar Novamente
               </button>
-              <button onClick={onClearYoutubeUrl}
+              <button type="button" onClick={onClearYoutubeUrl} aria-label="Limpar link do YouTube"
                 className="px-4 py-3 rounded-xl border border-white/10 text-slate-500 hover:text-red-400 text-xs font-medium">
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </div>
         ) : (
-          <button onClick={onRealUpload} disabled={!project?.youtubeChannelData || isUploading || isRenderingVideo}
+          <button type="button" onClick={onRealUpload} disabled={!project?.youtubeChannelData || isUploading || isRenderingVideo}
             className={`w-full py-4 rounded-xl font-bold shadow-lg transition-all active:scale-95 flex flex-col items-center justify-center gap-1 ${scheduledDate ? 'bg-orange-600 hover:bg-orange-500' : 'bg-red-600 hover:bg-red-500'} disabled:opacity-50`}>
             <div className="flex items-center gap-2">
               {isUploading || isRenderingVideo ? <Loader2 className="w-5 h-5 animate-spin" /> : scheduledDate ? <Calendar className="w-5 h-5" /> : <Upload className="w-5 h-5" />}

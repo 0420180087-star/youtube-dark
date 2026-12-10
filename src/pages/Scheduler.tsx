@@ -310,13 +310,13 @@ const AutoPilotProjects: React.FC = () => {
                     <div role="alert" className="space-y-2">
                       <p className="text-sm">Liberar a trava mesmo assim? Só faça isso se a execução travou de verdade — liberar com uma execução viva pode gerar vídeo duplicado.</p>
                       <div className="flex flex-wrap gap-2">
-                        <button
+                        <button type="button"
                           onClick={() => { setConfirmReleaseId(null); void releaseAutoPilotLock(p.id); }}
                           className="min-h-[44px] font-bold text-white bg-red-600 hover:bg-red-500 px-3 py-2 rounded-lg"
                         >
                           Sim, liberar a trava
                         </button>
-                        <button
+                        <button type="button"
                           onClick={() => setConfirmReleaseId(null)}
                           className="min-h-[44px] font-bold text-slate-100 bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg"
                         >
@@ -325,7 +325,7 @@ const AutoPilotProjects: React.FC = () => {
                       </div>
                     </div>
                   ) : (
-                    <button
+                    <button type="button"
                       onClick={() => setConfirmReleaseId(p.id)}
                       aria-label={`Liberar a trava de execução de ${p.title}`}
                       className="min-h-[44px] font-bold text-orange-100 hover:text-white bg-orange-500/20 hover:bg-orange-500/40 px-3 py-2 rounded-lg"
@@ -337,7 +337,7 @@ const AutoPilotProjects: React.FC = () => {
               )}
 
               <div className="flex gap-2">
-                <button
+                <button type="button"
                   onClick={() => void handleRunNow(p.id, p.title)}
                   disabled={isRunning || runFeedback[p.id]?.kind === 'starting'}
                   aria-label={`Executar agora a geração automática de ${p.title}`}
