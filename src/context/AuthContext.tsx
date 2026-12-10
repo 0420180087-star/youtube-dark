@@ -20,6 +20,8 @@ declare const google: any;
 interface AuthContextType {
   user: UserProfile | null;
   isLoading: boolean;
+  /** true quando a sessão local terminou de ser carregada (evita redirect precoce). */
+  isReady: boolean;
   googleClientId: string;
   youtubeChannel: YouTubeChannel | null;
   accessToken: string | null;
@@ -49,6 +51,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [youtubeChannel, setYoutubeChannel] = useState<YouTubeChannel | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isReady, setIsReady] = useState(false);
   const [googleClientId, setGoogleClientIdState] = useState('');
   const [needsYoutubeReconnect, setNeedsYoutubeReconnect] = useState(
     () => localStorage.getItem(NEEDS_RECONNECT_KEY) === '1'
@@ -150,6 +153,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch (e) {
         console.error('Auth init failed:', e);
+      } finally {
+        setIsReady(true);
       }
     };
 
@@ -172,7 +177,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const activeClientId = googleClientId ? googleClientId.trim() : '';
 
     if (!activeClientId) {
-      alert('Configuration Missing: Please go to Settings and enter your Google Client ID.');
+      alert('Configuração incompleta: informe o Google Client ID nas Configurações.');
       setIsLoading(false);
       return;
     }
@@ -184,7 +189,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (typeof google !== 'undefined') { loaded = true; break; }
       }
       if (!loaded) {
-        alert('Google Scripts not loaded. Verifique sua conexão e recarregue a página.');
+        alert('O script do Google não carregou. Verifique sua conexão e recarregue a página.');
         setIsLoading(false);
         return;
       }
@@ -272,7 +277,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       alert('Configure o Google Client ID nas Configurações primeiro.');
       return;
     }
-
     const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
     const redirectUri = window.location.origin + base + '/oauth/callback';
 
@@ -376,7 +380,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return (
     <AuthContext.Provider value={{
-      user, isLoading, googleClientId, youtubeChannel, accessToken,
+      user, isLoading, isReady, googleClientId, youtubeChannel, accessToken,
       needsYoutubeReconnect,
       setGoogleClientId, login, logout, connectYoutube, disconnectYoutube,
       refreshYouTubeToken, setYoutubeToken, setYoutubeChannelData, clearReconnectFlag,

@@ -54,7 +54,7 @@ export function isModelUnavailableError(err: any): boolean {
 /** Extrai o nome do modelo citado na mensagem de erro (ex.: "models/gemini-2.5-flash"). */
 export function extractModelNameFromError(err: any): string | null {
     const msg = String(err?.message || err?.error?.message || '');
-    const m = msg.match(/models\/([a-z0-9.\-]+)/i) || msg.match(/model ([a-z0-9.\-]+)/i);
+    const m = msg.match(/models\/([a-z0-9.-]+)/i) || msg.match(/model ([a-z0-9.-]+)/i);
     return m ? m[1] : null;
 }
 

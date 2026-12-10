@@ -1,23 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
-
-const getCorsHeaders = (req: Request) => {
-  const origin = req.headers.get('origin') ?? ''
-  const allowed = Deno.env.get('ALLOWED_ORIGIN') ?? ''
-  // SECURITY (revisão 2026-12-08): sem ALLOWED_ORIGIN configurado, NÃO
-  // liberar '*' — qualquer site poderia chamar a função com a chave anon
-  // (pública) e trocar códigos OAuth. O deploy define ALLOWED_ORIGIN com a
-  // origem do GitHub Pages; sem ele, a função só atende chamadas sem Origin.
-  const allowOrigin = !allowed ? 'null'
-    : allowed === '*' ? 'null'
-    : origin === allowed ? origin
-    : 'null'
-
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  }
-}
+import { getAllowedOrigins, getCorsHeaders } from '../_shared/cors.ts'
+import { ownerGate } from '../_shared/owner.ts'
 
 // O redirect_uri tem que ser o callback do próprio app — nunca aceitar um
 // redirect_uri arbitrário enviado pelo navegador, ou um código roubado
@@ -25,11 +8,12 @@ const getCorsHeaders = (req: Request) => {
 const isValidRedirectUri = (redirectUri: string): boolean => {
   try {
     const url = new URL(redirectUri)
-    const allowed = Deno.env.get('ALLOWED_ORIGIN') ?? ''
     if (url.pathname !== '/oauth/callback' && !url.pathname.endsWith('/oauth/callback')) return false
-    if (allowed) {
-      const allowedUrl = new URL(allowed)
-      return url.origin === allowedUrl.origin
+    const allowed = getAllowedOrigins()
+    if (allowed.length > 0) {
+      return allowed.some((entry) => {
+        try { return new URL(entry).origin === url.origin } catch { return false }
+      })
     }
     // Sem ALLOWED_ORIGIN (dev local): só localhost.
     return url.hostname === 'localhost' || url.hostname === '127.0.0.1'
@@ -120,6 +104,16 @@ serve(async (req) => {
       )
     }
 
+    // Falha fechada: só a conta dona pode gravar credenciais do canal.
+    const gate = ownerGate(tokenEmail)
+    if (!gate.ok) {
+      return new Response(
+        JSON.stringify({ error: gate.error }),
+        { status: gate.status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
+      )
+    }
+    const ownerEmail = gate.owner
+
     const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2')
     const supabaseAdmin = createClient(
       Deno.env.get('SUPABASE_URL')!,
@@ -132,7 +126,7 @@ serve(async (req) => {
       .from('project_auth')
       .select('youtube_refresh_token')
       .eq('project_id', project_id)
-      .eq('user_email', user_email)
+      .eq('user_email', ownerEmail)
       .maybeSingle()
 
     const refreshTokenToStore = tokens.refresh_token || existing.data?.youtube_refresh_token
@@ -164,7 +158,7 @@ serve(async (req) => {
 
     const authPayload = {
       project_id,
-      user_email,
+      user_email: ownerEmail,
       youtube_channel_id: channel?.id || null,
       youtube_channel_title: channel?.title || null,
       youtube_access_token: tokens.access_token,
@@ -183,7 +177,7 @@ serve(async (req) => {
       if (msg.includes('youtube_channel_id') || msg.includes('youtube_channel_title') || msg.includes('oauth_client_id')) {
         await supabaseAdmin.from('project_auth').upsert({
           project_id,
-          user_email,
+          user_email: ownerEmail,
           youtube_access_token: tokens.access_token,
           youtube_refresh_token: refreshTokenToStore,
           token_expires_at: expiresAt,

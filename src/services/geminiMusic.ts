@@ -119,7 +119,7 @@ export const generateDarkAmbience = async (tone: string): Promise<string> => {
     createAtmosphere(ctx, reverb, texture, duration); 
     
     const totalBeats = duration / secondsPerBeat;
-    let chordMap: { root: number }[] = [];
+    const chordMap: { root: number }[] = [];
     let pIndex = 0; let pBeatCount = 0;
     for (let i = 0; i < totalBeats + 16; i++) {
         const segment = progression[pIndex];

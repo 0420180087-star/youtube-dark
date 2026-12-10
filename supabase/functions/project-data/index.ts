@@ -32,6 +32,8 @@
  *   insert_quota_event   -> registra evento de cota do dono
  */
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { getCorsHeaders } from '../_shared/cors.ts'
+import { ownerGate } from '../_shared/owner.ts'
 
 const MAX_BODY_BYTES = 12 * 1024 * 1024
 // Teto generoso para projects.data: o frontend já remove blobs pesados
@@ -49,21 +51,6 @@ const ACTIONS = new Set([
   'automation_status', 'insert_key_drop', 'get_heartbeat',
   'list_quota_events', 'insert_quota_event',
 ])
-
-const getCorsHeaders = (req: Request) => {
-  const origin = req.headers.get('origin') ?? ''
-  const allowed = Deno.env.get('ALLOWED_ORIGIN') ?? ''
-  // SECURITY: sem ALLOWED_ORIGIN configurado, NÃO liberar '*'.
-  const allowOrigin = !allowed ? 'null'
-    : allowed === '*' ? 'null'
-    : origin === allowed ? origin
-    : 'null'
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  }
-}
 
 const json = (body: unknown, status: number, CORS: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
@@ -152,6 +139,12 @@ serve(async (req) => {
         token_email: email,
         expected_email: expected,
       }, 403, CORS)
+    }
+
+    // Falha fechada: o projeto é de dono único — só OWNER_EMAIL acessa.
+    const gate = ownerGate(email)
+    if (!gate.ok) {
+      return json({ error: gate.error }, gate.status, CORS)
     }
 
     const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2')

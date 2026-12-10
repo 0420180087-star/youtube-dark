@@ -13,7 +13,7 @@ import { AutomationTestPanel } from '../components/AutomationTestPanel';
 type CloudSyncState = 'unknown' | 'checking' | 'synced' | 'pending' | 'local_only' | 'error';
 
 export const Settings: React.FC = () => {
-    const { user, login, logout, googleClientId, setGoogleClientId, isLoading: isAuthLoading, youtubeChannel, disconnectYoutube } = useAuth();
+    const { user, logout, googleClientId, setGoogleClientId, isLoading: isAuthLoading, youtubeChannel, disconnectYoutube } = useAuth();
     
     // Storage keys
     const singleKeyStorageKey = user?.email ? `ds_api_key_${user.email}` : 'ds_api_key';
@@ -176,7 +176,7 @@ export const Settings: React.FC = () => {
                         setApiKeys(parsed);
                         return;
                     }
-                } catch (e) {}
+                } catch { /* formato antigo inválido — segue o fallback */ }
             }
 
             // Fallback: Check for old single key format and migrate
@@ -185,7 +185,7 @@ export const Settings: React.FC = () => {
                 try {
                     const decrypted = await decryptData(singleKeyEnc);
                     setApiKeys([decrypted]);
-                } catch(e) {}
+                } catch { /* chave única inválida — ignora */ }
             }
         };
 
@@ -199,7 +199,7 @@ export const Settings: React.FC = () => {
                     const decrypted = await decryptData(stored);
                     setPexelsKey(decrypted);
                     setSavedPexelsKey(decrypted.trim());
-                } catch (e) {}
+                } catch { /* chave Pexels local inválida — ignora */ }
             }
         };
         loadPexels();
@@ -440,7 +440,7 @@ export const Settings: React.FC = () => {
                          <div>
                             <div className="flex justify-between items-center mb-2">
                                 <label htmlFor="settings-new-gemini-key" className="block text-sm font-medium text-slate-300">
-                                    Chaves de API {user ? `(Para ${user.name})` : '(Convidado)'}
+                                    Chaves de API {user?.name ? `(para ${user.name})` : ''}
                                 </label>
                                 {apiKeys.length > 0 ? (
                                     <span className="text-xs bg-green-500/10 text-green-400 border border-green-500/20 px-2 py-0.5 rounded flex items-center gap-1">
@@ -734,13 +734,9 @@ export const Settings: React.FC = () => {
                                         <button type="button" onClick={logout} disabled={!clientIdInput.trim()} className="z-10 min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-red-500/10 text-red-300 border border-red-500/20 hover:bg-red-500/20 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"><LogOut className="w-4 h-4" /> Sair</button>
                                     </>
                                 ) : (
-                                    <>
-                                        <div className="flex items-center gap-4 z-10">
-                                            <div className="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center"><User className="w-6 h-6 text-slate-400" /></div>
-                                            <div><h3 className="font-bold text-white text-lg">Modo Convidado</h3><p className="text-sm text-slate-400">Faça login para salvar.</p></div>
-                                        </div>
-                                        <button type="button" onClick={login} disabled={isAuthLoading || !clientIdInput.trim()} className="z-10 min-h-[44px] flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold bg-white text-slate-900 hover:bg-orange-50 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">{isAuthLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />} Entrar</button>
-                                    </>
+                                    <p className="text-sm text-slate-400">
+                                        Sessão expirada — saia e entre novamente para continuar.
+                                    </p>
                                 )}
                             </div>
 

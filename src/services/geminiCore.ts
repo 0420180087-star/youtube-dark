@@ -39,7 +39,7 @@ const loadAllKeys = async (): Promise<string[]> => {
     try {
         const enc = localStorage.getItem('ds_user_profile');
         if (enc) { email = JSON.parse(await decryptData(enc)).email || ''; }
-    } catch {}
+    } catch { /* sem perfil local */ }
 
     // 2. Scan localStorage slots (user-scoped first, then generic)
     const slots = [
@@ -59,7 +59,7 @@ const loadAllKeys = async (): Promise<string[]> => {
             } else {
                 raw.push(dec);
             }
-        } catch {}
+        } catch { /* slot ilegível — ignora */ }
     }
 
     // 3. Env vars
@@ -68,7 +68,7 @@ const loadAllKeys = async (): Promise<string[]> => {
         const e2 = import.meta.env?.VITE_API_KEY;
         if (e1 && typeof e1 === 'string') raw.push(e1);
         if (e2 && typeof e2 === 'string') raw.push(e2);
-    } catch {}
+    } catch { /* env indisponível */ }
     }
 
     // 4. Deduplicate & validate
@@ -781,7 +781,7 @@ conceptCards: zero to three concise on-screen diagrams. Each has segmentIndex, t
       }
 
       if (!fullText) throw new Error("No script generated");
-      let jsonString = fullText.replace(/```json/g, '').replace(/```/g, '').trim();
+      const jsonString = fullText.replace(/```json/g, '').replace(/```/g, '').trim();
       let script: ScriptData;
       try {
           script = JSON.parse(jsonString) as ScriptData;
@@ -1069,6 +1069,7 @@ const preprocessTextForTTS = (text: string): string => {
         // Remove emojis and other symbol/pictographic characters that Gemini TTS often rejects with finishReason=OTHER
         .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F000}-\u{1F2FF}]/gu, '')
         // Strip control chars
+        // eslint-disable-next-line no-control-regex -- limpeza intencional de caracteres de controle para o TTS
         .replace(/[\u0000-\u001F\u007F]/g, ' ')
         // Normalize curly quotes to straight quotes
         .replace(/[\u2018\u2019]/g, "'")

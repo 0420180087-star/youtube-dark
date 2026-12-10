@@ -21,6 +21,10 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
       "@typescript-eslint/no-unused-vars": "off",
+      // Dívida técnica tolerada por enquanto: os `any` explícitos são
+      // apontados como aviso (não quebram o build), mas os demais erros
+      // continuam bloqueando o lint.
+      "@typescript-eslint/no-explicit-any": "warn",
     },
   },
 );

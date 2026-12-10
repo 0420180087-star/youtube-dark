@@ -9,6 +9,7 @@
  * da requisição. Assim um usuário não consegue ler dados de outro.
  *
  * Ações:
+ *   whoami                -> { email, is_owner } (a própria sessão)
  *   get_settings          -> { gemini_api_keys, pexels_api_key }
  *   save_settings         -> upsert das chaves do próprio usuário
  *   get_project_auth      -> status de token por projeto (NUNCA os tokens)
@@ -18,22 +19,8 @@
  *   save_agent_priority                      -> ordem de fallback dos agentes
  */
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
-
-const getCorsHeaders = (req: Request) => {
-  const origin = req.headers.get('origin') ?? ''
-  const allowed = Deno.env.get('ALLOWED_ORIGIN') ?? ''
-  // SECURITY (revisão 2026-12-08): sem ALLOWED_ORIGIN configurado, NÃO
-  // liberar '*'. Ver exchange-code para o motivo.
-  const allowOrigin = !allowed ? 'null'
-    : allowed === '*' ? 'null'
-    : origin === allowed ? origin
-    : 'null'
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  }
-}
+import { getCorsHeaders } from '../_shared/cors.ts'
+import { ownerGate } from '../_shared/owner.ts'
 
 const json = (body: unknown, status: number, CORS: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
@@ -91,6 +78,19 @@ serve(async (req) => {
         token_email: email,
         expected_email: expected,
       }, 403, CORS)
+    }
+
+    // whoami responde só sobre a própria sessão (e-mail que o token já
+    // carrega) e é o que o frontend usa para decidir se mostra o app.
+    if (action === 'whoami') {
+      const gate = ownerGate(email)
+      return json({ email, is_owner: gate.ok }, 200, CORS)
+    }
+
+    // Falha fechada: TODA ação de dados é exclusiva da conta dona.
+    const gate = ownerGate(email)
+    if (!gate.ok) {
+      return json({ error: gate.error }, gate.status, CORS)
     }
 
     const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2')
@@ -323,7 +323,7 @@ serve(async (req) => {
 
     if (action === 'save_hermes_model') {
       const value = hermes_model == null ? '' : String(hermes_model).trim()
-      if (value && !/^[A-Za-z0-9_.:@\/#+~\-]{1,140}\|[A-Za-z0-9_.:@\/#+~\-]{1,160}$/.test(value)) {
+      if (value && !/^[A-Za-z0-9_.:@/#+~-]{1,140}\|[A-Za-z0-9_.:@/#+~-]{1,160}$/.test(value)) {
         return json({ error: 'Modelo inválido — use o formato provedor|modelo.' }, 400, CORS)
       }
       const { error } = await admin.from('user_settings').upsert({

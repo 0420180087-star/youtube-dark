@@ -616,10 +616,10 @@ export const renderVideoHeadless = async (
           // Cleanup: revoke blob URLs and pause videos to free memory
           loadedScenes.forEach(s => {
             if (s.isVideo) {
-              try { (s.element as HTMLVideoElement).pause(); } catch {}
+              try { (s.element as HTMLVideoElement).pause(); } catch { /* elemento já descartado */ }
             }
             if (s.blobUrl) {
-              try { URL.revokeObjectURL(s.blobUrl); } catch {}
+              try { URL.revokeObjectURL(s.blobUrl); } catch { /* URL já revogada */ }
             }
           });
           renderPromise.then(resolve).catch(reject);

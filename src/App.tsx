@@ -3,8 +3,10 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { ProjectProvider } from './context/ProjectContext';
 import { AuthProvider } from './context/AuthContext';
 import { Layout } from './components/Layout';
+import { RequireOwner } from './components/RequireOwner';
 import { Loader2 } from 'lucide-react';
 
+const Login = React.lazy(() => import('./pages/Login').then(module => ({ default: module.Login })));
 const Dashboard = React.lazy(() => import('./pages/Dashboard').then(module => ({ default: module.Dashboard })));
 const ProjectEditor = React.lazy(() => import('./pages/ProjectEditor').then(module => ({ default: module.ProjectEditor })));
 const ProjectHub = React.lazy(() => import('./pages/ProjectHub').then(module => ({ default: module.ProjectHub })));
@@ -26,20 +28,43 @@ const App: React.FC = () => {
     <AuthProvider>
       <ProjectProvider>
         <BrowserRouter basename={import.meta.env.VITE_BASE_URL || '/'}>
-          <Layout>
-            <Suspense fallback={<PageLoader />}>
-              <Routes>
-                <Route path="/" element={<Dashboard />} />
-                <Route path="/project/:id" element={<ProjectHub />} />
-                <Route path="/project/:projectId/video/:videoId/editor" element={<ProjectEditor />} />
-                <Route path="/projects" element={<ProjectsList />} />
-                <Route path="/scheduler" element={<Scheduler />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="/oauth/callback" element={<OAuthCallback />} />
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </Suspense>
-          </Layout>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
+              <Route path="/entrar" element={<Login />} />
+
+              {/* Callback do OAuth do YouTube: tela cheia, mas só para o dono. */}
+              <Route
+                path="/oauth/callback"
+                element={
+                  <RequireOwner>
+                    <OAuthCallback />
+                  </RequireOwner>
+                }
+              />
+
+              {/* Todo o app fica atrás do dono; sem sessão cai em /entrar. */}
+              <Route
+                path="*"
+                element={
+                  <RequireOwner>
+                    <Layout>
+                      <Suspense fallback={<PageLoader />}>
+                        <Routes>
+                          <Route path="/" element={<Dashboard />} />
+                          <Route path="/project/:id" element={<ProjectHub />} />
+                          <Route path="/project/:projectId/video/:videoId/editor" element={<ProjectEditor />} />
+                          <Route path="/projects" element={<ProjectsList />} />
+                          <Route path="/scheduler" element={<Scheduler />} />
+                          <Route path="/settings" element={<Settings />} />
+                          <Route path="*" element={<NotFound />} />
+                        </Routes>
+                      </Suspense>
+                    </Layout>
+                  </RequireOwner>
+                }
+              />
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </ProjectProvider>
     </AuthProvider>

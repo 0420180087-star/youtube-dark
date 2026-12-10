@@ -81,9 +81,21 @@ jobs:
             GOOGLE_CLIENT_ID=${{ secrets.VITE_GOOGLE_CLIENT_ID }} \
             YOUTUBE_CLIENT_SECRET=${{ secrets.YOUTUBE_CLIENT_SECRET }} \
             GOOGLE_CLIENT_SECRET=${{ secrets.YOUTUBE_CLIENT_SECRET }} \
-            ALLOWED_ORIGIN=${{ secrets.ALLOWED_ORIGIN || 'https://0420180087-star.github.io' }}
+            ALLOWED_ORIGIN=${{ secrets.ALLOWED_ORIGIN || 'https://0420180087-star.github.io' }} \
+            OWNER_EMAIL=${{ secrets.OWNER_EMAIL }}
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+
+      # Fumaca das funcoes restritas: sem credencial tem que recusar (401).
+      # O dono e o unico e-mail aceito (OWNER_EMAIL); sem ele, falha fechada.
+      - name: Smoke test owner gate (whoami sem token)
+        run: |
+          code=$(curl -s -o /tmp/whoami.out -w "%{http_code}" -X POST \
+            "https://${{ secrets.SUPABASE_PROJECT_REF }}.supabase.co/functions/v1/user-data" \
+            -H "Content-Type: application/json" -d '{"action":"whoami"}')
+          echo "user-data/whoami respondeu HTTP $code"
+          head -c 200 /tmp/whoami.out || true
+          test "$code" = "401"
 
       - name: Deploy Edge Function exchange-code
         run: supabase functions deploy exchange-code --no-verify-jwt --yes

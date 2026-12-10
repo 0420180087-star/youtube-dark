@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Project, Video, ProjectStatus, VideoDuration, VisualScene, VisualEffect, ProjectIdea, LibraryItem, LibraryItemType, VideoFormat, AutoPilotStep } from '../types';
-import { get, set } from 'idb-keyval';
+import { get, set, del } from 'idb-keyval';
 import { useAuth } from './AuthContext';
 import { deleteProjectAuth } from '../services/userDataService';
 import {
@@ -93,7 +93,8 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const userEmailRef = useRef<string>('');
   const accessTokenRef = useRef<string | null>(null);
 
-  const storageKey = user?.email ? `darkstream_projects_${user.email}` : 'darkstream_projects_guest';
+  // Sem login não existe armazenamento local: o app é de dono único.
+  const storageKey = user?.email ? `darkstream_projects_${user.email}` : '';
 
   const buildCloudProject = (project: Project) => {
     const { autopilotLockedUntil, autopilotLockedBy, ...domainProject } = project;
@@ -240,9 +241,37 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Load projects — IndexedDB first (instant), then Supabase in background (sync)
   // This prevents blank pages while Supabase is slow to respond
   useEffect(() => {
+    // Limpeza única de resíduos do antigo Modo Convidado e das contas
+    // antigas: esses dados nunca mais serão lidos (o app é de dono único).
+    const legacyKeys = [
+      'darkstream_projects_guest',
+      'darkstream_projects_guest_autopilot_log',
+      'darkstream_projects_augusto.gomes@ufpe.br',
+      'darkstream_projects_augusto.gomes@ufpe.br_autopilot_log',
+      'darkstream_projects_r9345302@gmail.com',
+      'darkstream_projects_r9345302@gmail.com_autopilot_log',
+    ];
+    for (const key of legacyKeys) del(key).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     const loadProjects = async () => {
       setIsLoading(true);
       cloudLoadedRef.current = false;
+
+      // Sem sessão: nada de dados (nem resíduos de outro login na memória).
+      if (!storageKey) {
+        projectsRef.current = [];
+        setProjects([]);
+        setIsLoading(false);
+        cloudLoadedRef.current = true;
+        return;
+      }
+
+      // Troca de conta: limpa o estado anterior antes de carregar o novo.
+      projectsRef.current = [];
+      setProjects([]);
+
       try {
         // STEP 1: Load from IndexedDB immediately — this is always fast (<50ms)
         // The UI becomes usable right away with local data
@@ -339,7 +368,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const supabaseSyncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || !storageKey) return;
 
     // 1. Always save locally via IndexedDB (full data, no size limit)
     set(storageKey, projects).catch(e => console.error('Failed to save projects locally', e));
@@ -404,17 +433,19 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Load persisted log
   useEffect(() => {
+    if (!storageKey) return;
     const loadLog = async () => {
       try {
         const saved = await get(`${storageKey}_autopilot_log`);
         if (Array.isArray(saved)) setAutoPilotLog(saved);
-      } catch {}
+      } catch { /* log local opcional */ }
     };
     loadLog();
   }, [storageKey]);
 
   // Persist log
   useEffect(() => {
+    if (!storageKey) return;
     if (autoPilotLog.length > 0) {
       set(`${storageKey}_autopilot_log`, autoPilotLog).catch(() => {});
     }
@@ -535,7 +566,8 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return getNextAutoRunInfoFromRef(p).isEligible;
       });
 
-      if (eligibleProject && !(isProjectDataConfigured() && userEmailRef.current)) {
+      // Só roda no navegador com sessão de dono e sem automação na nuvem.
+      if (eligibleProject && userEmailRef.current && !isProjectDataConfigured()) {
         await runFullPipeline(eligibleProject);
       }
     }, 60000);

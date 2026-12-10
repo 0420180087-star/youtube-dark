@@ -956,7 +956,7 @@ const buildHook = (
 const extractTopic = (title: string): string => {
   return title
     .replace(/^(o |a |os |as |the |why |how |what |como |por que |o que )/i, '')
-    .replace(/[!?…\.]+$/, '')
+    .replace(/[!?…]+$/, '')
     .toLowerCase()
     .trim()
     .substring(0, 60);

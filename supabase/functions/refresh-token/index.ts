@@ -1,21 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
-
-const getCorsHeaders = (req: Request) => {
-  const origin = req.headers.get('origin') ?? ''
-  const allowed = Deno.env.get('ALLOWED_ORIGIN') ?? ''
-  // SECURITY (revisão 2026-12-08): sem ALLOWED_ORIGIN configurado, NÃO
-  // liberar '*'. Ver exchange-code para o motivo.
-  const allowOrigin = !allowed ? 'null'
-    : allowed === '*' ? 'null'
-    : origin === allowed ? origin
-    : 'null'
-
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  }
-}
+import { getCorsHeaders } from '../_shared/cors.ts'
+import { ownerGate } from '../_shared/owner.ts'
 
 // Valida um access_token do Google e devolve o e-mail dele, conferindo ainda
 // que o token foi emitido para ESTE app (aud = GOOGLE_CLIENT_ID). Sem a
@@ -78,6 +63,16 @@ serve(async (req) => {
       )
     }
 
+    // Falha fechada: só a conta dona pode renovar o token do canal.
+    const gate = ownerGate(proofEmail)
+    if (!gate.ok) {
+      return new Response(
+        JSON.stringify({ error: gate.error }),
+        { status: gate.status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
+      )
+    }
+    const ownerEmail = gate.owner
+
     const activeClientId = Deno.env.get('GOOGLE_CLIENT_ID') || client_id
     const activeClientSecret = Deno.env.get('YOUTUBE_CLIENT_SECRET') || Deno.env.get('GOOGLE_CLIENT_SECRET')
 
@@ -98,7 +93,7 @@ serve(async (req) => {
 
     const selectAuthRow = async (scopedProjectId?: string) => {
       const baseSelect = 'project_id, user_email, youtube_refresh_token, youtube_access_token, token_expires_at, youtube_channel_id, youtube_channel_title'
-      let query = supabaseAdmin.from('project_auth').select(baseSelect).eq('user_email', user_email)
+      let query = supabaseAdmin.from('project_auth').select(baseSelect).eq('user_email', ownerEmail)
       if (scopedProjectId) query = query.eq('project_id', scopedProjectId)
       else query = query.not('youtube_refresh_token', 'is', null).order('updated_at', { ascending: false }).limit(1)
       let result = await query.maybeSingle()
@@ -107,7 +102,7 @@ serve(async (req) => {
         let legacy = supabaseAdmin
           .from('project_auth')
           .select('project_id, user_email, youtube_refresh_token, youtube_access_token, token_expires_at')
-          .eq('user_email', user_email)
+          .eq('user_email', ownerEmail)
         if (scopedProjectId) legacy = legacy.eq('project_id', scopedProjectId)
         else legacy = legacy.not('youtube_refresh_token', 'is', null).order('updated_at', { ascending: false }).limit(1)
         result = await legacy.maybeSingle()

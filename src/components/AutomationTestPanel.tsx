@@ -78,7 +78,7 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
   const [ghMsg, setGhMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [dispatching, setDispatching] = useState(false);
 
-  const [hermesUrl, setHermesUrl] = useState('http://100.65.204.67:8642');
+  const [hermesUrl, setHermesUrl] = useState('');
   const [hermesKeyInput, setHermesKeyInput] = useState('');
   const [hermesHasKey, setHermesHasKey] = useState(false);
   const [hermesMasked, setHermesMasked] = useState<string | null>(null);

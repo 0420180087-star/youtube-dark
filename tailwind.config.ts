@@ -87,5 +87,6 @@ export default {
       },
     },
   },
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- plugin CJS do Tailwind
   plugins: [require("tailwindcss-animate")],
 } satisfies Config;

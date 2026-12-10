@@ -40,6 +40,18 @@ const MAX_PUBLISH_ATTEMPTS = 3;
 
 const log = (...args) => console.log('[agent-publish]', ...args);
 
+// Heartbeat do runner: o cron do Supabase (dispatch_autopost) usa este sinal
+// para não empilhar um segundo agent-publish enquanto o atual está vivo.
+async function writeHeartbeat(detail) {
+  try {
+    await supabase.from('automation_heartbeat').upsert({
+      runner: 'agent-publish',
+      last_seen_at: new Date().toISOString(),
+      detail: String(detail || '').slice(0, 500),
+    }, { onConflict: 'runner' });
+  } catch { /* nao-fatal */ }
+}
+
 if (!ACTIVE_SUPABASE_URL || !ACTIVE_SERVICE_KEY) {
   console.error('Faltam SUPABASE_URL/SUPABASE_SERVICE_KEY.');
   process.exit(1);
@@ -315,6 +327,8 @@ async function publishOne(job) {
 }
 
 async function main() {
+  await writeHeartbeat('ciclo iniciado');
+
   const { data: jobs, error } = await supabase
     .from('agent_jobs')
     .select('*')
@@ -327,22 +341,29 @@ async function main() {
     .limit(MAX_PER_RUN);
 
   if (error) {
+    await writeHeartbeat('erro ao listar jobs: ' + error.message);
     console.error('Falha ao listar jobs:', error.message);
     process.exit(1);
   }
   if (!jobs || jobs.length === 0) {
     log('Nenhum video de agente esperando publicacao.');
+    await writeHeartbeat('nenhum video pronto para publicar');
     return;
   }
 
   log(jobs.length + ' job(s) para publicar.');
+  let ok = 0;
+  let fail = 0;
   for (const job of jobs) {
     try {
       await publishOne(job);
+      ok++;
     } catch (err) {
+      fail++;
       await failPublish(job, err?.message || String(err));
     }
   }
+  await writeHeartbeat('ciclo concluido: ' + ok + ' publicado(s), ' + fail + ' falha(s)');
 }
 
 main().catch((err) => {

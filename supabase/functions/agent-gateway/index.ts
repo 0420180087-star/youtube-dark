@@ -11,27 +11,13 @@
  *                  agent_upload_url, agent_complete, agent_fail, agent_log
  */
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { getCorsHeaders } from '../_shared/cors.ts'
+import { ownerGate } from '../_shared/owner.ts'
 
 const BUCKET = 'agent-renders'
 const MAX_PAYLOAD_BYTES = 1024 * 1024
 const ALLOWED_KINDS = ['opencode', 'hermes', 'custom']
 const ALLOWED_STAGES = ['full', 'voice', 'images', 'render', 'thumbnail']
-
-const getCorsHeaders = (req: Request) => {
-  const origin = req.headers.get('origin') ?? ''
-  const allowed = Deno.env.get('ALLOWED_ORIGIN') ?? ''
-  // SECURITY (revisão 2026-12-08): sem ALLOWED_ORIGIN configurado, NÃO
-  // liberar '*'. Ver exchange-code para o motivo.
-  const allowOrigin = !allowed ? 'null'
-    : allowed === '*' ? 'null'
-    : origin === allowed ? origin
-    : 'null'
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  }
-}
 
 const json = (body: unknown, status: number, CORS: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
@@ -115,6 +101,13 @@ serve(async (req) => {
       const userEmail = String(keyRow.user_email)
       const agentId = String(keyRow.id)
       const agentKind = String(keyRow.kind)
+
+      // Falha fechada: chave de agente só vale para a conta dona. Chaves
+      // antigas de outras contas deixam de funcionar mesmo que o hash exista.
+      const agentGate = ownerGate(userEmail)
+      if (!agentGate.ok) {
+        return json({ error: 'Chave de agente sem permissao' }, agentGate.status, CORS)
+      }
 
       await admin.from('agent_api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', agentId)
 
@@ -304,6 +297,12 @@ serve(async (req) => {
     const expected = String(body.expected_email || '').trim().toLowerCase()
     if (expected && expected !== email) {
       return json({ error: 'Sessao Google de ' + email + ', mas o login do app e ' + expected }, 403, CORS)
+    }
+
+    // Falha fechada: as ações do app (chaves/jobs) são exclusivas do dono.
+    const gate = ownerGate(email)
+    if (!gate.ok) {
+      return json({ error: gate.error }, gate.status, CORS)
     }
 
     if (action === 'create_key') {

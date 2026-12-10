@@ -62,9 +62,9 @@ describe('shortId', () => {
 });
 
 describe('CopyIdButton', () => {
-  it('copia o ID, mostra "copiado" e volta ao normal depois de 1,5 s', async () => {
+  it('copia o ID, mostra "copiado" e volta ao normal depois de 2,5 s', async () => {
     vi.useFakeTimers();
-    render(<CopyIdButton id={ID} />);
+    render(<CopyIdButton id={ID} projectName="Crimes impressionantes da vida real" />);
     const btn = screen.getByRole('button', { name: 'Copiar ID do projeto Crimes impressionantes da vida real' });
     expect(btn.getAttribute('title')).toMatch(/Copiar ID/);
 
@@ -72,7 +72,7 @@ describe('CopyIdButton', () => {
     expect(writeText).toHaveBeenCalledWith(ID);
     expect(btn.getAttribute('title')).toBe('ID copiado!');
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
     expect(btn.getAttribute('title')).toMatch(/Copiar ID/);
   });
 
@@ -87,7 +87,7 @@ describe('CopyIdButton', () => {
 describe('ProjectIdChip', () => {
   it('mostra o ID abreviado e copia o ID COMPLETO', async () => {
     render(<ProjectIdChip id={ID} />);
-    const chip = screen.getByRole('button', { name: 'Copiar ID do projeto Crimes impressionantes da vida real' });
+    const chip = screen.getByRole('button', { name: 'Copiar ID do projeto' });
     expect(chip.textContent).toContain('ID: 68e2148b…a123a');
     expect(chip.getAttribute('title')).toContain(ID); // tooltip com o ID inteiro
     await act(async () => { fireEvent.click(chip); });

@@ -310,13 +310,13 @@ function uploadWithProgress(
                 reject(new Error("Token expirou durante o upload. Reconecte seu canal nas Configurações e tente novamente."));
             } else if (xhr.status === 403) {
                 let msg = "Permissão negada durante upload";
-                try { msg = JSON.parse(xhr.responseText).error?.message || msg; } catch {}
+                try { msg = JSON.parse(xhr.responseText).error?.message || msg; } catch { /* resposta não-JSON */ }
                 reject(new Error(`Erro 403: ${msg}`));
             } else if (xhr.status >= 500) {
                 reject(new Error(`Servidor do YouTube retornou erro ${xhr.status}. Tente novamente em alguns minutos.`));
             } else {
                 let msg = `Upload falhou (HTTP ${xhr.status})`;
-                try { msg = JSON.parse(xhr.responseText).error?.message || msg; } catch {}
+                try { msg = JSON.parse(xhr.responseText).error?.message || msg; } catch { /* resposta não-JSON */ }
                 reject(new Error(msg));
             }
         };

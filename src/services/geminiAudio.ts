@@ -87,7 +87,7 @@ export const changeAudioSpeed = (buffer: AudioBuffer, ctx: BaseAudioContext, fac
 export const audioBufferToBase64 = (buffer: AudioBuffer): string => { 
     const channelData = buffer.getChannelData(0); 
     const int16Array = new Int16Array(channelData.length); 
-    for (let i = 0; i < channelData.length; i++) { let s = Math.max(-1, Math.min(1, channelData[i])); int16Array[i] = s < 0 ? s * 0x8000 : s * 0x7FFF; } 
+    for (let i = 0; i < channelData.length; i++) { const s = Math.max(-1, Math.min(1, channelData[i])); int16Array[i] = s < 0 ? s * 0x8000 : s * 0x7FFF; } 
     const uint8Array = new Uint8Array(int16Array.buffer); 
     let binary = ''; 
     const chunkSize = 8192; 

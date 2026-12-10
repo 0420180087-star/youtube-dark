@@ -60,7 +60,7 @@ export const searchStockVideos = async (queries: string | string[], tone: string
     const apiKey = await getPexelsKey();
     if (!apiKey) return [];
 
-    let keywordList = Array.isArray(queries) ? queries : [queries];
+    const keywordList = Array.isArray(queries) ? queries : [queries];
     const orientation = format.toLowerCase().includes('portrait') ? 'portrait' : 'landscape';
     const minWidth = orientation === 'portrait' ? 720 : 1280;
     const allVideos: StockVideo[] = [];

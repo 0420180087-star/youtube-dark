@@ -778,7 +778,7 @@ export const ProjectEditor: React.FC = () => {
 
   const stopPlayback = () => { 
       if (audioContextRef.current) {
-          try { audioContextRef.current.close().catch(() => {}); } catch(e) {}
+          try { audioContextRef.current.close().catch(() => { /* já fechado */ }); } catch { /* idem */ }
       }
       audioContextRef.current = null;
       bgMusicGainNodeRef.current = null;
@@ -874,9 +874,9 @@ export const ProjectEditor: React.FC = () => {
                                       vid.currentTime = (offset + sceneTime) % vid.duration;
                                   }
                                   
-                                  let subEffect = scene.effect;
+                                  const subEffect = scene.effect;
                                   const visualFilter = project?.visualPacing?.style === 'vintage' ? 'sepia' : 'saturate';
-                                  let mirror = false;
+                                  const mirror = false;
                                   
                                   ctx.save();
                                   ctx.globalAlpha = alpha;
@@ -1203,9 +1203,13 @@ export const ProjectEditor: React.FC = () => {
                   ctx.shadowBlur = 30;
                   ctx.shadowOffsetY = 8;
                   ctx.fillStyle = boxColors[i % boxColors.length];
-                  (ctx as any).roundRect
-                      ? (ctx.beginPath(), (ctx as any).roundRect(-w + padX, -fontSize * 0.85, w, h + padY * 2, 10), ctx.fill())
-                      : ctx.fillRect(-w + padX, -fontSize * 0.85, w, h + padY * 2);
+                  if ((ctx as any).roundRect) {
+                      ctx.beginPath();
+                      (ctx as any).roundRect(-w + padX, -fontSize * 0.85, w, h + padY * 2, 10);
+                      ctx.fill();
+                  } else {
+                      ctx.fillRect(-w + padX, -fontSize * 0.85, w, h + padY * 2);
+                  }
                   ctx.shadowColor = 'transparent';
                   ctx.shadowBlur = 0;
                   ctx.shadowOffsetY = 0;
@@ -1283,7 +1287,8 @@ export const ProjectEditor: React.FC = () => {
               const a = (Math.PI / spikes) * i - Math.PI / 2;
               const px = Math.cos(a) * r;
               const py = Math.sin(a) * r;
-              i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
           }
           ctx.closePath();
           ctx.fillStyle = '#ef4444';

@@ -198,6 +198,14 @@ export interface HermesModelCatalog {
 
 export const getUserSettings = () => callUserData<CloudSettings>('get_settings');
 
+/** Responde só sobre a própria sessão: e-mail verificado e se é o dono. */
+export interface WhoAmI {
+  email: string;
+  is_owner: boolean;
+}
+
+export const whoAmI = () => callUserData<WhoAmI>('whoami');
+
 export const saveUserSettings = (geminiApiKeys: string[], pexelsApiKey: string | null) =>
   callUserData<{ ok: true; email?: string; count?: number; updated_at?: string | null }>('save_settings', {
     gemini_api_keys: geminiApiKeys,

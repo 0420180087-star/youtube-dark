@@ -571,7 +571,7 @@ export async function runAutomationPipeline(
       script = await stepGenerateScript(project, video!, callbacks);
     }
   } catch (e: any) {
-    return { success: false, videoId: video!?.id, videoTitle: idea.topic, failedStep: 'script', errorMessage: e.message };
+    return { success: false, videoId: video?.id, videoTitle: idea.topic, failedStep: 'script', errorMessage: e.message };
   }
 
   // Step 3: Voice — reused on resume when a full narration was already generated.

@@ -9,8 +9,8 @@ concurrency:
   cancel-in-progress: false
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
+  # Sem `schedule`: o cron do Supabase dispara este workflow por
+  # `workflow_dispatch` quando há vídeo de agente pronto (dispatch_autopost()).
   workflow_dispatch:
 
 permissions:

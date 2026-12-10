@@ -160,7 +160,7 @@ export const getPexelsKey = async (): Promise<string | null> => {
   if (injectedPexelsKey !== null) return injectedPexelsKey;
   const stored = localStorage.getItem('ds_pexels_api_key');
   if (stored) {
-    try { return await decryptData(stored); } catch {}
+    try { return await decryptData(stored); } catch { /* chave local inválida — cai no env */ }
   }
   const envKey = import.meta.env?.VITE_PEXELS_API_KEY;
   if (envKey && envKey.length > 10) return envKey;
