@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { getAllowedOrigins, getCorsHeaders } from '../_shared/cors.ts'
 import { ownerGate } from '../_shared/owner.ts'
+import { verifyGoogleToken } from '../_shared/google.ts'
 
 // O redirect_uri tem que ser o callback do próprio app — nunca aceitar um
 // redirect_uri arbitrário enviado pelo navegador, ou um código roubado
@@ -31,7 +32,7 @@ serve(async (req) => {
 
   try {
     const body = await req.json()
-    const { code, redirect_uri, project_id, user_email } = body
+    const { code, redirect_uri, project_id, user_email, google_token } = body
 
     if (!code || !redirect_uri || !project_id || !user_email) {
       return new Response(
@@ -46,6 +47,35 @@ serve(async (req) => {
         { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } }
       )
     }
+
+    // SECURITY: a função é chamada só com a chave anon (pública), então o
+    // navegador precisa provar que é a conta DONA do app. O google_token é o
+    // token do LOGIN (identidade do painel) e é conferido contra o OWNER_EMAIL.
+    //
+    // O canal em si pode ser de QUALQUER conta Google — inclusive de uma conta
+    // diferente da usada para entrar no painel. O refresh_token continua sendo
+    // gravado em nome do dono (user_email), que é como a automação encontra a
+    // credencial do projeto; o e-mail da conta do canal não é armazenado.
+    const proofEmail = google_token ? await verifyGoogleToken(String(google_token)) : null
+    if (!proofEmail || proofEmail !== String(user_email).trim().toLowerCase()) {
+      return new Response(
+        JSON.stringify({
+          error: 'Sessão de login do app necessária para conectar o canal. Entre novamente no app e repita a conexão.',
+          needsLogin: true,
+        }),
+        { status: 401, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
+      )
+    }
+
+    // Falha fechada: só a conta dona pode gravar credenciais de canal.
+    const gate = ownerGate(proofEmail)
+    if (!gate.ok) {
+      return new Response(
+        JSON.stringify({ error: gate.error }),
+        { status: gate.status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
+      )
+    }
+    const ownerEmail = gate.owner
 
     const client_id = Deno.env.get('GOOGLE_CLIENT_ID') || body.client_id
     const client_secret = Deno.env.get('YOUTUBE_CLIENT_SECRET') || Deno.env.get('GOOGLE_CLIENT_SECRET')
@@ -78,41 +108,6 @@ serve(async (req) => {
         { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } }
       )
     }
-
-    // SECURITY (revisão 2026-12-08): provar que o código pertence a quem
-    // diz ser. Sem isso, qualquer pessoa com um código OAuth próprio podia
-    // gravar o refresh_token DELA no projeto de OUTRA pessoa (bastava
-    // informar o project_id/user_email da vítima) e sequestrar o canal.
-    // O e-mail do token recém-trocado tem que ser o user_email informado.
-    let tokenEmail = ''
-    try {
-      const meRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: { Authorization: `Bearer ${tokens.access_token}` },
-        signal: AbortSignal.timeout(10_000),
-      })
-      if (meRes.ok) {
-        const me = await meRes.json()
-        tokenEmail = String(me?.email || '').trim().toLowerCase()
-      }
-    } catch {
-      tokenEmail = ''
-    }
-    if (!tokenEmail || tokenEmail !== String(user_email).trim().toLowerCase()) {
-      return new Response(
-        JSON.stringify({ error: 'O código OAuth não pertence a este usuário.' }),
-        { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Falha fechada: só a conta dona pode gravar credenciais do canal.
-    const gate = ownerGate(tokenEmail)
-    if (!gate.ok) {
-      return new Response(
-        JSON.stringify({ error: gate.error }),
-        { status: gate.status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
-      )
-    }
-    const ownerEmail = gate.owner
 
     const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2')
     const supabaseAdmin = createClient(

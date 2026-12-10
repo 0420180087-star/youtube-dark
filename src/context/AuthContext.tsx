@@ -14,6 +14,7 @@ import {
   NEEDS_RECONNECT_KEY,
 } from '../services/youtubeAuthService';
 import { upsertCloudProfile } from '../services/projectDataService';
+import { buildYouTubeAuthUrl } from '../lib/youtubeOAuth';
 import { toast } from '../hooks/use-toast';
 
 declare const google: any;
@@ -302,22 +303,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       redirectUri,
     }));
 
-    const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-    authUrl.searchParams.set('client_id', activeClientId);
-    authUrl.searchParams.set('redirect_uri', redirectUri);
-    authUrl.searchParams.set('response_type', 'code');
-    authUrl.searchParams.set('scope', [
-      'https://www.googleapis.com/auth/userinfo.profile',
-      'https://www.googleapis.com/auth/userinfo.email',
-      'https://www.googleapis.com/auth/youtube.upload',
-      'https://www.googleapis.com/auth/youtube.readonly',
-    ].join(' '));
-    authUrl.searchParams.set('access_type', 'offline');
-    authUrl.searchParams.set('prompt', 'consent');
-    authUrl.searchParams.set('include_granted_scopes', 'true');
-    authUrl.searchParams.set('state', state);
-
-    window.location.href = authUrl.toString();
+    // `select_account` é obrigatório para conectar canais de contas diferentes
+    // da conta de login: sem ele o Google reaproveita a sessão ativa e o dono
+    // não consegue escolher outra conta.
+    window.location.href = buildYouTubeAuthUrl({
+      clientId: activeClientId,
+      redirectUri,
+      state,
+    });
   };
 
   const connectYoutube = async (projectId?: string) => {

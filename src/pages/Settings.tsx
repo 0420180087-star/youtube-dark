@@ -748,7 +748,11 @@ export const Settings: React.FC = () => {
                                             <>
                                                 <div className="flex items-center gap-4">
                                                     <div className="w-12 h-12 bg-red-600 rounded-lg flex items-center justify-center shadow-lg"><Youtube className="w-6 h-6 text-white" /></div>
-                                                    <div><h3 className="font-bold text-white text-lg">{youtubeChannel.title}</h3><div className="text-sm text-slate-400 text-green-400 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> Conectado</div></div>
+                                                    <div>
+                                                        <h3 className="font-bold text-white text-lg">{youtubeChannel.title}</h3>
+                                                        <div className="text-sm text-slate-400 text-green-400 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> Conectado</div>
+                                                        <p className="text-xs text-slate-500 mt-1 max-w-md">Último canal conectado neste navegador. Cada projeto usa o canal conectado nele.</p>
+                                                    </div>
                                                 </div>
                                                 {confirmDisconnect ? (
                                                     <span className="flex flex-wrap items-center gap-2">

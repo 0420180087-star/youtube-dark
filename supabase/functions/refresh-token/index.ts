@@ -1,35 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { getCorsHeaders } from '../_shared/cors.ts'
 import { ownerGate } from '../_shared/owner.ts'
-
-// Valida um access_token do Google e devolve o e-mail dele, conferindo ainda
-// que o token foi emitido para ESTE app (aud = GOOGLE_CLIENT_ID). Sem a
-// checagem de aud, um token de qualquer outro app Google com escopo de
-// perfil serviria para se passar pelo usuário.
-async function verifyGoogleToken(token: string): Promise<string | null> {
-  try {
-    const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/tokeninfo', {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (!infoRes.ok) return null
-    const info = await infoRes.json()
-    const expectedAud = Deno.env.get('GOOGLE_CLIENT_ID') || ''
-    if (expectedAud && info?.aud && info.aud !== expectedAud) return null
-    if (!info?.email) {
-      const meRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(10_000),
-      })
-      if (!meRes.ok) return null
-      const me = await meRes.json()
-      return String(me?.email || '').trim().toLowerCase() || null
-    }
-    return String(info.email).trim().toLowerCase()
-  } catch {
-    return null
-  }
-}
+import { verifyGoogleToken } from '../_shared/google.ts'
 
 serve(async (req) => {
   const CORS = getCorsHeaders(req)

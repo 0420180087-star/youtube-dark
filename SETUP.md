@@ -70,6 +70,8 @@ Google Cloud Console → **APIs & Services** → **OAuth consent screen**:
    - **Authorized redirect URIs**: `https://SEU-USUARIO.github.io/NOME-DO-REPO/oauth/callback`
 3. Ative a **YouTube Data API v3** em **Enabled APIs**.
 
+> **Vários canais/contas Google:** o painel continua restrito à conta dona, mas cada projeto pode conectar o canal de **qualquer conta Google**. O app sempre abre o seletor de contas (`select_account`). Se o app OAuth estiver em modo *Testing*, adicione cada conta de canal como **test user** (ou publique o app); caso contrário, o Google bloqueia a autorização dessas contas.
+
 ---
 
 ## Como a automação funciona

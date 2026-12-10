@@ -1220,7 +1220,7 @@ export const ProjectHub: React.FC = () => {
                                         <span className="text-xs text-slate-500 mt-0.5">{project.youtubeChannelData.subscriberCount} inscritos</span>
                                     </div>
                                 ) : (
-                                    <p className="text-sm text-slate-400">Conecte um canal exclusivo para este projeto.</p>
+                                    <p className="text-sm text-slate-400">Conecte um canal exclusivo para este projeto. Pode ser uma conta Google diferente da usada para entrar no app.</p>
                                 )}
                             </div>
                         </div>

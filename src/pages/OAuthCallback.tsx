@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useProjects } from '../context/ProjectContext';
+import { getFreshLoginToken } from '../services/userDataService';
 import { Loader2, CheckCircle, XCircle, RotateCcw, ArrowLeft, Copy } from 'lucide-react';
 
 /**
@@ -127,6 +128,24 @@ export const OAuthCallback: React.FC = () => {
 
       sessionStorage.removeItem('yt_oauth_pending');
 
+      // Prova de que quem está concluindo é a conta DONA do app. O canal pode
+      // ser de outra conta Google; a troca do código exige essa prova para
+      // impedir que alguém grave um canal em um projeto sem ser o dono.
+      setMessage('Confirmando sua sessão de login...');
+      let loginToken: string | null = null;
+      try {
+        loginToken = await getFreshLoginToken(pending.userEmail);
+      } catch {
+        loginToken = null;
+      }
+      if (!loginToken) {
+        fail(
+          'Sua sessão de login no app expirou antes de concluir a conexão do canal. Entre novamente no app e conecte o canal outra vez.',
+          'Não foi possível obter o token de login do dono para autorizar a troca do código OAuth. Faça login novamente e repita a conexão.',
+        );
+        return;
+      }
+
       // Exchange code for tokens via Edge Function
       setMessage('Confirmando a autorização com o Google...');
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -158,6 +177,7 @@ export const OAuthCallback: React.FC = () => {
               project_id: pending.projectId,
               user_email: pending.userEmail,
               client_id: pending.clientId,
+              google_token: loginToken,
             }),
           });
         } catch (networkErr: any) {
@@ -198,6 +218,17 @@ export const OAuthCallback: React.FC = () => {
         }
 
         if (!res.ok) {
+          // 401 com needsLogin = a prova de login do dono venceu/ausentou.
+          // O código OAuth já foi consumido pelo navegador; a pessoa precisa
+          // entrar de novo no app e recomeçar a conexão pelo projeto.
+          if (res.status === 401 && data?.needsLogin) {
+            fail(
+              'Sua sessão de login no app expirou antes de concluir a conexão do canal. Entre novamente no app e conecte o canal outra vez.',
+              String(data.error || 'O servidor recusou a conexão porque a prova de login do dono estava ausente ou vencida.'),
+            );
+            return;
+          }
+
           const diagnosis = [
             `Edge Function retornou erro HTTP ${res.status}`,
             ``,
@@ -206,7 +237,7 @@ export const OAuthCallback: React.FC = () => {
             res.status === 404
               ? `→ Função "exchange-code" não encontrada no Supabase. Deploy necessário.`
               : res.status === 401 || res.status === 403
-              ? `→ SUPABASE_ANON_KEY inválida ou função requer autenticação.`
+              ? `→ Sessão de login do app expirada ou SUPABASE_ANON_KEY inválida.`
               : res.status === 500
               ? `→ Erro interno da função. Verifique os logs no Supabase Dashboard.`
               : `→ Verifique os logs da Edge Function no Supabase Dashboard.`,

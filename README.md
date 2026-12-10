@@ -2,6 +2,8 @@
 
 Aplicativo privado de automação de vídeos para YouTube: cria projetos por tema, gera roteiro, narração, cenas e thumbnail com IA, renderiza o vídeo e publica (ou agenda) no canal conectado — inclusive com a página fechada, via GitHub Actions.
 
+Cada projeto pode conectar o canal de **qualquer conta Google**; o acesso ao painel continua restrito à conta dona.
+
 > **Acesso restrito ao dono.** O app inteiro fica atrás de login Google com verificação de e-mail no servidor (`OWNER_EMAIL`). Não há cadastro público.
 
 ---
@@ -20,7 +22,7 @@ Programa de modernização concluído em 7 fases:
 | 6 | Acessibilidade: botões, rótulos, nomes e overlays | ✅ publicada |
 | 7 | Documentação (README, design system e QA de acessibilidade) | ✅ concluída |
 
-Validação atual: **0 erros de lint**, **156 testes em 19 arquivos** e build de produção OK. Lighthouse da tela de login: **acessibilidade 1.0**, boas práticas 1.0 e SEO 1.0.
+Validação atual: **0 erros de lint**, **162 testes em 20 arquivos** e build de produção OK. Lighthouse da tela de login: **acessibilidade 1.0**, boas práticas 1.0 e SEO 1.0.
 
 ---
 
@@ -146,6 +148,7 @@ Detalhes: [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md) e [docs/QA-ACESSIBILIDA
 ## Segurança
 
 - Owner gate no servidor: todas as funções restritas recusam chamadas sem credencial (401) e aceitam apenas `OWNER_EMAIL`.
+- Canais de qualquer conta Google: cada projeto pode conectar o canal de uma conta diferente; o painel e as funções continuam restritos ao dono.
 - Chaves de API por usuário em `user_settings`, nunca no bundle público.
 - `ALLOWED_ORIGIN` restrito ao domínio do GitHub Pages.
 - SPA redirect do `404.html` só restaura destinos da mesma origem (sem open redirect).

@@ -12,7 +12,7 @@ Data da última auditoria: **11/12/2026**.
 | Lighthouse (telas autenticadas) | não executado | sem sessão do dono no navegador de auditoria |
 | Scanner heurístico de JSX | script local sobre `src/**/*.tsx` | 0 botões sem `type`, 0 imagens sem `alt`, 0 links `target="_blank"` sem `rel` |
 | Contraste de tokens | `src/lib/designSystem.test.ts` + `src/lib/contrast.ts` | AA em 15 pares; AAA nos 3 pares de leitura longa |
-| Testes automatizados | `npm test` | **156 testes / 19 arquivos** |
+| Testes automatizados | `npm test` | **162 testes / 20 arquivos** |
 | Inspeção manual | teclado, foco, zoom e leitor de tela do sistema | itens abaixo |
 
 ## Correções aplicadas na Fase 6
