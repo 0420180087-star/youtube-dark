@@ -18,6 +18,7 @@ import {
   type AgentKind, type HermesModelSource,
 } from '../services/userDataService';
 import { isProjectDataConfigured, getCloudHeartbeat, getCloudAutomationStatus } from '../services/projectDataService';
+import { formatDateTime, formatTime } from '../lib/datetime';
 
 const DEFAULT_REPO = '0420180087-star/youtube-dark';
 const AGENT_META: Record<AgentKind, { label: string; hint: string }> = {
@@ -536,7 +537,7 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
               <p className="text-xs uppercase tracking-wider text-slate-400 mb-1">Automação na nuvem</p>
               {chip(hbState as any, hbAgeMin === null ? 'nunca deu sinal' : hbState === 'ok' ? `viva — sinal há ${hbAgeMin} min` : hbState === 'warn' ? `atenção — sinal há ${hbAgeMin} min` : `sem sinal há ${hbAgeMin} min`)}
               <p className="text-xs text-slate-400 mt-2">
-                {status?.heartbeatAt ? `Último sinal em ${new Date(status.heartbeatAt).toLocaleString('pt-BR')}. ` : ''}
+                {status?.heartbeatAt ? `Último sinal em ${formatDateTime(status.heartbeatAt)}. ` : ''}
                 {status?.heartbeatDetail || ''}
               </p>
             </div>
@@ -545,7 +546,7 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
               {chip(lockActive ? 'ok' : 'warn', lockActive ? 'sim, executando agora' : 'não, está livre')}
               <p className="text-xs text-slate-400 mt-2">
                 {lockActive && status?.lock
-                  ? `Uma execução está reservada até ${new Date(status.lock).toLocaleString('pt-BR')} para não rodar duas ao mesmo tempo.`
+                  ? `Uma execução está reservada até ${formatDateTime(status.lock)} para não rodar duas ao mesmo tempo.`
                   : 'Nenhuma execução reservada no momento.'}
               </p>
             </div>
@@ -565,7 +566,7 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
 
           <p className="mt-3 text-xs text-slate-400">
             Como ler o sinal: até 20 minutos = viva; de 21 a 90 minutos = atenção; mais de 90 minutos ou nunca = provavelmente parada.
-            {status?.loadedAt ? ` Verificado em ${new Date(status.loadedAt).toLocaleString('pt-BR')}.` : ' Clique em Atualizar para verificar.'}
+            {status?.loadedAt ? ` Verificado em ${formatDateTime(status.loadedAt)}.` : ' Clique em Atualizar para verificar.'}
             {hbState !== 'ok' && ' Se estiver parada, confira o vigia automático abaixo e dispare uma execução.'}
           </p>
 
@@ -579,7 +580,7 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
             {(status?.logs || []).map((l, i) => (
               <div key={i} className="flex items-start gap-2 text-xs text-slate-300">
                 <Clock aria-hidden="true" className="w-3.5 h-3.5 mt-0.5 text-slate-400 shrink-0" />
-                <span className="text-slate-400 font-mono shrink-0">{new Date(l.created_at).toLocaleTimeString('pt-BR')}</span>
+                <span className="text-slate-400 font-mono shrink-0">{formatTime(l.created_at)}</span>
                 <span className="text-slate-400 shrink-0">{l.step}</span>
                 <span className="break-words">{l.message}</span>
               </div>
@@ -739,7 +740,7 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
               <span className="text-xs text-slate-400">
                 {hermesCatalog.length
                   ? hermesCatalog.reduce((n, s) => n + s.models.length, 0) + ' modelos em ' + hermesCatalog.length + ' provedores' +
-                    (hermesCatalogAt ? ' · atualizado ' + new Date(hermesCatalogAt).toLocaleString('pt-BR') : '')
+                    (hermesCatalogAt ? ' · atualizado ' + formatDateTime(hermesCatalogAt) : '')
                   : 'lista ainda não publicada — o agente publica ao iniciar'}
               </span>
             </div>

@@ -11,6 +11,7 @@ import { LocalAgentsPanel } from '../components/LocalAgentsPanel';
 import { AutomationTestPanel } from '../components/AutomationTestPanel';
 import { PageHeader } from '../components/PageHeader';
 import { strings } from '../lib/strings';
+import { formatDateTime } from '../lib/datetime';
 
 type CloudSyncState = 'unknown' | 'checking' | 'synced' | 'pending' | 'local_only' | 'error';
 
@@ -512,7 +513,7 @@ export const Settings: React.FC = () => {
                                 if (outdated && (ok || cloudSync === 'synced')) return null;
                                 return (
                                     <p className={`mb-2 text-xs ${ok ? 'text-emerald-400' : outdated ? 'text-slate-400' : 'text-red-400'}`}>
-                                        Último recebimento pela automação ({new Date(dropStatus.at).toLocaleString('pt-BR')}): {ok ? 'chaves aplicadas ✔' : dropStatus.detail}
+                                        Último recebimento pela automação ({formatDateTime(dropStatus.at)}): {ok ? 'chaves aplicadas ✔' : dropStatus.detail}
                                         {outdated ? ' (registro antigo — não reflete a tentativa atual)' : ''}
                                     </p>
                                 );
@@ -521,7 +522,7 @@ export const Settings: React.FC = () => {
                             {cloudInfo && (
                                 <p className="mb-2 text-xs text-slate-400">
                                     Na nuvem: <span className="text-slate-200 font-medium">{cloudInfo.count} chave(s)</span> salvas para <span className="text-slate-200 font-medium">{cloudInfo.email}</span>
-                                    {cloudInfo.updatedAt ? ` · atualizado em ${new Date(cloudInfo.updatedAt).toLocaleString('pt-BR')}` : ''}
+                                    {cloudInfo.updatedAt ? ` · atualizado em ${formatDateTime(cloudInfo.updatedAt)}` : ''}
                                 </p>
                             )}
 

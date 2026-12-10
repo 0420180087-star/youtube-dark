@@ -24,6 +24,7 @@ import {
   Sparkles, X,
 } from 'lucide-react';
 import { Project, Video as VideoType, VisualEffect } from '../types';
+import { strings } from '../lib/strings';
 
 const formatTime = (seconds: number) => {
   const m = Math.floor(seconds / 60);
@@ -711,11 +712,13 @@ export const PublishTab: React.FC<PublishTabProps> = ({
         {/* Schedule input */}
         {!isUploading && !isRenderingVideo && (
           <div className="flex flex-col gap-1 mb-4">
-            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
-              <Calendar className="w-3 h-3" /> Agendar (Opcional)
+            <label htmlFor="publish-schedule" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+              <Calendar className="w-3 h-3" aria-hidden="true" /> {strings.editor.scheduleLabel}
             </label>
-            <input type="datetime-local" value={scheduledDate} onChange={e => onScheduledDateChange(e.target.value)}
+            <input id="publish-schedule" type="datetime-local" value={scheduledDate} onChange={e => onScheduledDateChange(e.target.value)}
+              aria-describedby="publish-schedule-hint"
               className="bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white text-xs w-full focus:outline-none focus:border-red-500 transition-colors" />
+            <p id="publish-schedule-hint" className="text-[10px] text-slate-500">{strings.editor.scheduleHint}</p>
           </div>
         )}
 

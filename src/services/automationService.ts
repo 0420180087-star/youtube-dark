@@ -4,6 +4,7 @@
  */
 
 import { Project, Video, ProjectStatus, AutoPilotStep, StandbyInfo } from '../types';
+import { formatDateTime } from '../lib/datetime';
 import {
   generateVideoIdeas,
   generateVideoScript,
@@ -732,7 +733,7 @@ function scheduleRetryOrStandby(
 
   const message = exhausted
     ? `Falhou ${retryCount}x em "${STEP_LABELS[step]}" — aguardando ação manual. Último erro: ${error}`
-    : `Falhou em "${STEP_LABELS[step]}" (tentativa ${retryCount}/${MAX_AUTO_RETRIES}). Nova tentativa automática em ${new Date(nextRetryAt!).toLocaleString('pt-BR')}.`;
+    : `Falhou em "${STEP_LABELS[step]}" (tentativa ${retryCount}/${MAX_AUTO_RETRIES}). Nova tentativa automática em ${formatDateTime(nextRetryAt!)}.`;
   callbacks.onProgress(step, message);
 
   return { retryCount, exhausted, nextRetryAt };

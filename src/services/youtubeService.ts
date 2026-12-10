@@ -1,4 +1,5 @@
 import { VideoMetadata } from "../types";
+import { zonedDateTimeToUtc } from "../lib/datetime";
 
 /**
  * YouTube Upload Service v3 — Complete rewrite.
@@ -73,8 +74,8 @@ export const uploadVideoToYouTube = async (
     };
 
     if (scheduledDate) {
-        const d = new Date(scheduledDate);
-        if (isNaN(d.getTime())) throw new Error("Data de agendamento inválida. Use o formato correto.");
+        const d = zonedDateTimeToUtc(scheduledDate);
+        if (!d) throw new Error("Data de agendamento inválida. Use o formato correto.");
         if (d.getTime() < Date.now()) throw new Error("A data de agendamento deve ser no futuro.");
         body.status.publishAt = d.toISOString();
         body.status.privacyStatus = "private"; // YouTube requires private for scheduling

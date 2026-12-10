@@ -4,6 +4,7 @@ import { Project, ProjectStatus } from '../types';
 import { Clock, Film, Layers, Trash2 } from 'lucide-react';
 import { isUsableImageUrl } from '../services/projectSync';
 import { CopyIdButton } from './ProjectIdTools';
+import { formatDateLong } from '../lib/datetime';
 
 interface ProjectCardProps {
   project: Project;
@@ -89,7 +90,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onDelete }) =
                
                <div className="flex items-center text-xs text-slate-300" title="Data de criação">
                   <Clock aria-hidden="true" className="w-3.5 h-3.5 mr-1.5" />
-                  {new Date(project.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  {formatDateLong(project.createdAt)}
                </div>
             </div>
           </div>

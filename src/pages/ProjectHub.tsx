@@ -10,6 +10,7 @@ import { calculateNextRunTime } from '../services/automationService';
 import { isUsableImageUrl } from '../services/projectSync';
 import { getHermesModels, type HermesModelSource } from '../services/userDataService';
 import { ProjectIdChip, ForceRunPanel } from '../components/ProjectIdTools';
+import { formatDate, formatDateTime } from '../lib/datetime';
 import { 
     ArrowLeft, Film, Clock, FileText, Mic, Image as ImageIcon, 
     MoreVertical, Play, Calendar, Save, Trash2, AlertOctagon, 
@@ -649,7 +650,7 @@ export const ProjectHub: React.FC = () => {
                     )}
                     <div className="flex items-center gap-1.5 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
                         <Calendar className="w-3.5 h-3.5" />
-                        Criado em {new Date(project.createdAt).toLocaleDateString('pt-BR')}
+                        Criado em {formatDate(project.createdAt)}
                     </div>
                     {/* ID do projeto: usado na execução forçada do GitHub Actions */}
                     <ProjectIdChip id={project.id} />
@@ -787,7 +788,7 @@ export const ProjectHub: React.FC = () => {
                             video.status === ProjectStatus.PUBLISHED ? 'Vídeo publicado.'
                             : video.status === ProjectStatus.SCHEDULED
                                 ? (video.scheduledDate
-                                    ? `Agendado para ${new Date(video.scheduledDate).toLocaleString('pt-BR')}.`
+                                    ? `Agendado para ${formatDateTime(video.scheduledDate)}.`
                                     : 'Vídeo agendado.')
                             : video.status === ProjectStatus.STANDBY ? 'Em espera — abra o vídeo para ver o motivo.'
                             : !hasScript ? 'Próximo passo: gerar o roteiro.'
@@ -822,7 +823,7 @@ export const ProjectHub: React.FC = () => {
                                         <div className="flex flex-wrap items-center gap-3 text-sm text-slate-400 mt-2 mb-4">
                                             <span className="bg-slate-900 px-2 py-0.5 rounded border border-slate-800">{video.targetDuration.split(' ')[0]}</span>
                                             <span className="bg-slate-900 px-2 py-0.5 rounded border border-slate-800">{video.format ? video.format.split(' ')[0] : '16:9'}</span>
-                                            <span>Editado em {new Date(video.updatedAt).toLocaleDateString('pt-BR')}</span>
+                                            <span>Editado em {formatDate(video.updatedAt)}</span>
                                         </div>
                                         <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-800 pt-3 text-sm">
                                             <li className={`flex items-center gap-1.5 ${hasScript ? 'text-orange-300' : 'text-slate-400'}`}>
@@ -1162,7 +1163,7 @@ export const ProjectHub: React.FC = () => {
                                          item.type === 'file' ? 'Arquivo' :
                                          item.type}
                                     </span>
-                                    <span className="text-slate-400">{new Date(item.createdAt).toLocaleDateString('pt-BR')}</span>
+                                    <span className="text-slate-400">{formatDate(item.createdAt)}</span>
                                 </div>
                             </div>
                         ))}

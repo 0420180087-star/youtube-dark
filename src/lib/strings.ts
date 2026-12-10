@@ -116,6 +116,11 @@ export const strings = {
     legend: 'Agendado (é o que a grade mostra)',
   },
 
+  editor: {
+    scheduleLabel: 'Agendar (opcional)',
+    scheduleHint: 'Horário de Brasília (GMT-3).',
+  },
+
   settings: {
     description:
       'Gerencie conta, chaves e agentes. Algumas coisas salvam na hora (está escrito em cada seção); o resto grava no botão Salvar, fixo no fim da tela.',

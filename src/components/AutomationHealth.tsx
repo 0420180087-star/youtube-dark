@@ -23,6 +23,7 @@ import { useProjects } from '../context/ProjectContext';
 import { getUserSettings, getProjectAuthStatuses, renewGoogleToken } from '../services/userDataService';
 import { loadEncryptedString } from '../services/securityService';
 import { LOGIN_TOKEN_STORAGE_KEY, isAccessTokenValid } from '../services/youtubeAuthService';
+import { formatDateTime, formatTime } from '../lib/datetime';
 
 type State = 'ok' | 'warn' | 'fail' | 'checking';
 
@@ -78,7 +79,7 @@ export const AutomationHealth: React.FC = () => {
         detail: 'A conexão com a nuvem não está configurada nesta versão do app, então a automação não consegue rodar com a página fechada.',
         tech: 'VITE_SUPABASE_URL ausente no build.',
       }]);
-      setVerifiedAt(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+      setVerifiedAt(formatTime(new Date()));
       setIsChecking(false);
       return;
     }
@@ -199,7 +200,7 @@ export const AutomationHealth: React.FC = () => {
         push({
           label: 'Limite de uso do Gemini',
           state: daily > 0 ? 'fail' : 'warn',
-          detail: `O Gemini recusou pedidos por limite de uso ${quota.length} vez(es) nas últimas 24h, em ${keys.size} chave(s)${daily > 0 ? ` — ${daily} vez(es) foi o limite do dia, que só libera no dia seguinte` : ''}. Última recusa em ${new Date(last.created_at).toLocaleString('pt-BR')}.${daily > 0 ? ' Adicionar outra chave em Configurações ajuda a não parar.' : ''}`,
+          detail: `O Gemini recusou pedidos por limite de uso ${quota.length} vez(es) nas últimas 24h, em ${keys.size} chave(s)${daily > 0 ? ` — ${daily} vez(es) foi o limite do dia, que só libera no dia seguinte` : ''}. Última recusa em ${formatDateTime(last.created_at)}.${daily > 0 ? ' Adicionar outra chave em Configurações ajuda a não parar.' : ''}`,
           tech: `Último evento: ${last.reason} (origem: ${last.runner}, chave ${last.key_masked}).`,
           action: daily > 0 ? SETTINGS_ACTION : undefined,
         });
@@ -264,7 +265,7 @@ export const AutomationHealth: React.FC = () => {
     }
 
     setChecks(result);
-    setVerifiedAt(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+    setVerifiedAt(formatTime(new Date()));
     setIsChecking(false);
   };
 

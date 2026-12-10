@@ -7,6 +7,13 @@ import { AutomationHealth } from '../components/AutomationHealth';
 import { PageHeader } from '../components/PageHeader';
 import { isUsableImageUrl } from '../services/projectSync';
 import { strings } from '../lib/strings';
+import {
+  dateKey,
+  formatDayMonth,
+  formatMonthDayShort,
+  formatTime,
+  getZonedParts,
+} from '../lib/datetime';
 
 import { 
   Calendar as CalendarIcon, Clock, ListOrdered, PlayCircle, Bot, Zap, 
@@ -171,7 +178,7 @@ const AutoPilotProjects: React.FC = () => {
   const [confirmReleaseId, setConfirmReleaseId] = useState<string | null>(null);
 
   const handleRunNow = async (projectId: string, projectTitle: string) => {
-    const at = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const at = formatTime(new Date());
     setRunFeedback(prev => ({ ...prev, [projectId]: { kind: 'starting', message: `Iniciando a geração de ${projectTitle} nesta aba…`, at } }));
     try {
       await triggerAutoPilotNow(projectId);
@@ -399,8 +406,8 @@ const AutoPilotProjects: React.FC = () => {
                   )}
                 </div>
                 <span className="text-xs text-slate-300 whitespace-nowrap text-right">
-                  {new Date(entry.timestamp).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}
-                  <span className="block">{new Date(entry.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+                  {formatDayMonth(entry.timestamp)}
+                  <span className="block">{formatTime(entry.timestamp)}</span>
                 </span>
               </div>
             ))}
@@ -432,36 +439,31 @@ export const Scheduler: React.FC = () => {
 
   const days = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
-  // Semana atual (segunda a domingo), com a data real de cada coluna.
-  // scheduledDate é um datetime-local completo (ex.: 2026-12-15T14:00),
-  // então dá para filtrar pela data exata — não só pelo dia da semana.
+  // Semana atual (segunda a domingo) no fuso de São Paulo. As colunas usam
+  // meio-dia UTC para que a data exibida seja a mesma em qualquer dispositivo.
   const weekStart = (() => {
-    const now = new Date();
-    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    monday.setDate(monday.getDate() - ((now.getDay() + 6) % 7));
+    const today = getZonedParts(new Date());
+    const monday = new Date(Date.UTC(today.year, today.month - 1, today.day, 12));
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
     return monday;
   })();
   const weekDates = days.map((_, index) => {
     const date = new Date(weekStart);
-    date.setDate(weekStart.getDate() + index);
+    date.setUTCDate(weekStart.getUTCDate() + index);
     return date;
   });
-  const sameLocalDay = (a: Date, b: Date) =>
-    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   const getVideosForDate = (columnDate: Date) =>
     allVideos
       .filter(v => {
         if (v.status !== ProjectStatus.SCHEDULED || !v.scheduledDate) return false;
         const date = new Date(v.scheduledDate);
-        return !Number.isNaN(date.getTime()) && sameLocalDay(date, columnDate);
+        return !Number.isNaN(date.getTime()) && dateKey(date) === dateKey(columnDate);
       })
       .sort((a, b) => new Date(a.scheduledDate!).getTime() - new Date(b.scheduledDate!).getTime());
   const scheduledOutsideWeek = scheduledQueue.filter(v => {
     const date = new Date(v.scheduledDate!);
-    return Number.isNaN(date.getTime()) || !weekDates.some(columnDate => sameLocalDay(date, columnDate));
+    return Number.isNaN(date.getTime()) || !weekDates.some(columnDate => dateKey(date) === dateKey(columnDate));
   }).length;
-  const formatDayMonth = (date: Date) =>
-    date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 
   return (
     <div className="h-full flex flex-col space-y-6">
@@ -507,7 +509,7 @@ export const Scheduler: React.FC = () => {
             {days.map((day, index) => {
               const columnDate = weekDates[index];
               const dayVideos = getVideosForDate(columnDate);
-              const isToday = sameLocalDay(columnDate, new Date());
+              const isToday = dateKey(columnDate) === dateKey(new Date());
 
               return (
                 <div key={day} className={`flex flex-col rounded-xl border ${isToday ? 'bg-slate-900/60 border-orange-500/30' : 'bg-slate-900/30 border-slate-800/60'} overflow-hidden transition-colors hover:bg-slate-900/60`}>
@@ -532,7 +534,7 @@ export const Scheduler: React.FC = () => {
                         </div>
                         <div className="flex items-center text-slate-300 text-xs">
                           <Clock className="w-2.5 h-2.5 mr-1" />
-                          <span>{new Date(video.scheduledDate!).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                          <span>{formatTime(video.scheduledDate!)}</span>
                         </div>
                       </Link>
                     ))}
@@ -594,7 +596,7 @@ export const Scheduler: React.FC = () => {
                               {video.projectTitle}
                             </span>
                             <span className="text-xs text-slate-300 font-mono whitespace-nowrap">
-                              {date.toLocaleDateString(undefined, {month:'short', day:'numeric'})}
+                              {formatMonthDayShort(date)}
                             </span>
                           </div>
                           <h4 className="text-xs font-bold text-white leading-tight truncate mt-0.5 group-hover:text-orange-300 transition-colors">
@@ -603,7 +605,7 @@ export const Scheduler: React.FC = () => {
                           <div className="flex items-center gap-2 mt-1.5">
                             <div className="flex items-center text-xs text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
                               <Clock className="w-2.5 h-2.5 mr-1" />
-                              {date.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                              {formatTime(date)}
                             </div>
                             {isNext && (
                               <span className="text-xs font-bold text-green-300 bg-green-400/10 px-1.5 py-0.5 rounded uppercase tracking-wider">

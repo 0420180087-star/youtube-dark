@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useProjects } from '../context/ProjectContext';
+import { formatDateTime, formatTime } from '../lib/datetime';
 import {
   AGENT_KIND_LABELS, AgentJob, AgentJobEvent, AgentJobStage, AgentKey, AgentKind,
   cancelAgentJob, createAgentKey, enqueueAgentJob, getAgentJob, getAgentJobDownloadUrl,
@@ -102,10 +103,7 @@ const STAGE_SPEC: Record<AgentJobStage, { file: string; mime: string; goal: (f: 
   },
 };
 
-const formatDate = (iso: string | null) => {
-  if (!iso) return '—';
-  try { return new Date(iso).toLocaleString('pt-BR'); } catch { return iso; }
-};
+const formatDate = (iso: string | null) => (iso ? formatDateTime(iso) : '—');
 
 export const LocalAgentsPanel: React.FC = () => {
   const { user } = useAuth();
@@ -151,7 +149,7 @@ export const LocalAgentsPanel: React.FC = () => {
       setAgents(status.agents || []);
       setCounts(status.counts || { queued: 0, claimed: 0, running: 0 });
       setJobs(list);
-      setUpdatedAt(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+      setUpdatedAt(formatTime(new Date()));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
