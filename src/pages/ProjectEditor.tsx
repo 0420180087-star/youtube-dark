@@ -4,56 +4,28 @@ import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { useProjects } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
 import { ProjectStatus, VisualScene, VisualEffect } from '../types';
-import { 
-    generateVideoScript, generateVoiceover,
-    generateDarkAmbience, decodeAudioData, mergeAudioBuffers, 
-    audioBufferToBase64, changeAudioSpeed, generateThumbnail, generateVideoMetadata,
-    generateSingleNarratorText, generateMissingNarratorTexts,
-    generateThumbnailHook, generateGeminiThumbnail, thumbnailErrorReason, clearExhaustedKeys, cancelGeminiSession
-} from '../services/geminiService';
+import { generateVideoScript, generateVoiceover, generateDarkAmbience, decodeAudioData, mergeAudioBuffers, audioBufferToBase64, changeAudioSpeed, generateThumbnail, generateVideoMetadata, generateSingleNarratorText, generateMissingNarratorTexts, generateThumbnailHook, generateGeminiThumbnail, thumbnailErrorReason, clearExhaustedKeys, cancelGeminiSession } from '../services/geminiService';
+import { isFutureSchedule, publicationResult, scheduleInput } from '../lib/publication';
 import { uploadVideoToYouTube } from '../services/youtubeService';
 import { buildVisualSlotPlan, collectPexelsIds } from '../services/visualSceneService';
 import { resolveVisualSlots, VisualSlotSpec } from '../services/visualsPipeline';
 import { buildSegmentStarts, drawVideoOverlays, getVideoCaptionCues, normalizeNarrationSpeed } from '../services/videoCraft';
 import { getAudioStylePreset } from '../services/generationPreferences';
-import {
-  ScriptTab, AudioTab, VisualsTab, StudioTab, PublishTab,
-} from './ProjectEditorTabs';
+import { ScriptTab, AudioTab, VisualsTab, StudioTab, PublishTab } from './ProjectEditorTabs';
 import { useConfirm } from '../components/useConfirm';
 import { toast } from '../hooks/use-toast';
-import { 
-  FileText, Mic, Image as ImageIcon, Upload, Loader2, Play, CheckCircle, 
-  Youtube, Film, ChevronRight, Wand2, ArrowLeft,
-  Music, Download, Type, Volume2, VolumeX, Sliders, Activity, 
-  LayoutTemplate, Sparkles, Clock, AlignLeft, Eye, Pause, RotateCcw, X, Settings, ArrowRight, Zap, Calendar, FileVideo, Video, Maximize2, Hash, Tag, ExternalLink, Copy, AlertTriangle, AlertCircle, HelpCircle, Shield, Globe
-} from 'lucide-react';
+import { FileText, Mic, Image as ImageIcon, Upload, Loader2, CheckCircle, Film, ArrowLeft, Volume2, Sliders, Activity, X, Zap, Copy, AlertTriangle, AlertCircle, Shield, Globe } from 'lucide-react';
 
+import { strings } from '../lib/strings';
+import { isUsableImageUrl } from '../services/projectSync';
 const steps = [
-  { id: 'script', label: 'Roteiro', icon: FileText, desc: 'Narrativa' },
-  { id: 'audio', label: 'Voz', icon: Mic, desc: 'Narração' },
-  { id: 'video', label: 'Visuais', icon: ImageIcon, desc: 'Cenas' },
-  { id: 'studio', label: 'Estúdio', icon: Film, desc: 'Prévia' },
-  { id: 'publish', label: 'Publicar', icon: Upload, desc: 'Envio' },
+  { id: 'script', label: strings.editor.script, icon: FileText },
+  { id: 'audio', label: strings.editor.audio, icon: Mic },
+  { id: 'studio', label: strings.editor.studio, icon: Film },
+  { id: 'publish', label: strings.editor.publish, icon: Upload },
 ];
 
 const EDITOR_TABS = steps.map(step => step.id);
-
-const YOUTUBE_CATEGORIES = [
-    { id: '24', name: 'Entertainment' },
-    { id: '1', name: 'Film & Animation' },
-    { id: '10', name: 'Music' },
-    { id: '20', name: 'Gaming' },
-    { id: '22', name: 'People & Blogs' },
-    { id: '25', name: 'News & Politics' },
-    { id: '26', name: 'Howto & Style' },
-    { id: '27', name: 'Education' },
-    { id: '28', name: 'Science & Technology' },
-    { id: '17', name: 'Sports' },
-    { id: '19', name: 'Travel & Events' },
-];
-
-// easeInOutCubic, easeOutExpo, easeElastic were used only by the inline render
-// engine that has been removed. Render logic now lives exclusively in renderService.ts.
 
 // ── STUDIO PREVIEW HELPERS (used only by the in-browser preview player) ──────
 // These are intentionally simpler than the render engine versions — the preview
@@ -91,59 +63,23 @@ const calculateTransform = (
     ctx.translate(cx, cy); ctx.scale(1.05, 1.05); ctx.translate(-cx, -cy);
 };
 
-const VOICE_OPTIONS = [
-    { id: 'Fenrir', label: 'Brutus (Masculino - Voz Profunda & Grave)' },
-    { id: 'Charon', label: 'César (Masculino - Narrador Sério)' },
-    { id: 'Puck', label: 'Felipe (Masculino - Neutro & Explicativo)' },
-    { id: 'Zephyr', label: 'André (Masculino - Rápido & Jornalístico)' },
-    { id: 'Kore', label: 'Clara (Feminino - Suave & Misteriosa)' },
-    { id: 'Aoede', label: 'Luna (Feminino - Infantil & Animada)' }, // Alias for Kids tone
-    { id: 'Leda', label: 'Sofia (Feminino - Acolhedora & Storyteller)' }
-];
-
-const TONE_OPTIONS = [
-    'Wendover Productions Style (Educational)', 'Suspenseful & Dark (Horror)', 'Children\'s Story (Kids/Fairy Tale)', 'True Crime Analysis (Serious)', 'Educational & Explanatory (Clear)', 'Documentary Style (Formal)',
-    'Fast-paced Facts (Viral/Shorts)', 'Enthusiastic Vlog (Personal)', 'Calm & Cozy (ASMR/Relax)', 'Motivational & Energetic (Coach)',
-    'Tech Reviewer (Crisp & Critical)', 'High-Energy Gaming (Loud)', 'Professional Business (Corporate)', 'Urban Legend Storyteller (Folklore)'
-];
-
-const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-};
-
-const EmptyState: React.FC<{ icon: React.ElementType; title: string; description: string; actionLabel: string; onClick: () => void; isLoading?: boolean; }> = ({ icon: Icon, title, description, actionLabel, onClick, isLoading }) => {
-    return (
-        <div className="flex flex-col items-center justify-center text-center p-12">
-            <div className="w-24 h-24 bg-white/5 rounded-full flex items-center justify-center mb-6 border border-white/10 shadow-inner group">
-                <Icon className="w-10 h-10 text-slate-500 group-hover:text-orange-400 transition-colors" />
-            </div>
-            <h3 className="text-2xl font-bold text-white mb-3">{title}</h3>
-            <p className="text-slate-400 max-w-md mb-8 leading-relaxed text-base">{description}</p>
-            <button type="button" onClick={onClick} disabled={isLoading} className="bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white px-8 py-4 rounded-xl font-bold shadow-[0_0_20px_rgba(249,115,22,0.3)] transition-all hover:scale-105 flex items-center gap-2 active:scale-95">
-                {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Wand2 className="w-5 h-5" />}
-                {isLoading ? 'Processando…' : actionLabel}
-            </button>
-        </div>
-    );
-};
+const VOICE_OPTIONS = strings.options.voices;
 
 export const ProjectEditor: React.FC = () => {
   const { projectId, videoId } = useParams<{ projectId: string; videoId: string }>();
   const { getProject, getVideo, updateVideo, updateProject, isLoading: isLoadingProjects } = useProjects();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { googleClientId, accessToken, refreshYouTubeToken } = useAuth();
+  const { googleClientId, refreshYouTubeToken } = useAuth();
   
   const project = getProject(projectId || '');
   const video = getVideo(projectId || '', videoId || '');
   
-  const tabFromUrl = searchParams.get('tab');
+  const tabFromUrl = searchParams.get('tab') === 'video' ? 'studio' : searchParams.get('tab');
   const [activeTab, setActiveTabState] = useState(() => {
     if (tabFromUrl && EDITOR_TABS.includes(tabFromUrl)) return tabFromUrl;
     if (!video) return 'script';
     if (video.visualScenes && video.visualScenes.length > 0) return 'studio';
-    if (video.status === ProjectStatus.AUDIO_GENERATED) return 'video';
+    if (video.status === ProjectStatus.AUDIO_GENERATED) return 'studio';
     if (video.status === ProjectStatus.SCRIPTING) return 'audio';
     return 'script';
   });
@@ -222,13 +158,17 @@ export const ProjectEditor: React.FC = () => {
   const [renderProgress, setRenderProgress] = useState(0);
   const [renderStatus, setRenderStatus] = useState('');
   
-  const [scheduledDate, setScheduledDate] = useState(video?.scheduledDate || '');
+  const [scheduledDate, setScheduledDate] = useState(scheduleInput(video?.scheduledDate));
+  const [scheduleLater, setScheduleLater] = useState(!!video?.scheduledDate);
+  useEffect(() => {
+    setScheduledDate(scheduleInput(video?.scheduledDate));
+    setScheduleLater(!!video?.scheduledDate);
+  }, [video?.id, video?.scheduledDate]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0); // NEW: Upload Progress
   const [showCorsHelp, setShowCorsHelp] = useState(false);
   const [showTroubleshooting, setShowTroubleshooting] = useState(false);
   const [showThumbnailTroubleshooting, setShowThumbnailTroubleshooting] = useState(false);
-  const [showSuccessModal, setShowSuccessModal] = useState<{videoId: string, url: string} | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [thumbnailError, setThumbnailError] = useState<string | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -275,7 +215,7 @@ export const ProjectEditor: React.FC = () => {
   useEffect(() => {
     if (!video) return;
     const activeScene = video.visualScenes?.[currentSceneIndex];
-    if (activeScene?.imageUrl) setLastValidImage(activeScene.imageUrl);
+    if (isUsableImageUrl(activeScene?.imageUrl)) setLastValidImage(activeScene.imageUrl);
   }, [currentSceneIndex, video?.visualScenes]);
 
   useEffect(() => { return () => { if (generatedVideoUrl) URL.revokeObjectURL(generatedVideoUrl); }; }, []);
@@ -291,7 +231,7 @@ export const ProjectEditor: React.FC = () => {
         
         await Promise.all(video.visualScenes.map(async (scene) => {
             // Load Image
-            if (!newImgMap.has(scene.imageUrl)) {
+            if (isUsableImageUrl(scene.imageUrl) && !newImgMap.has(scene.imageUrl)) {
                 const img = new Image();
                 img.crossOrigin = "anonymous";
                 img.src = scene.imageUrl;
@@ -299,12 +239,12 @@ export const ProjectEditor: React.FC = () => {
                     await img.decode();
                     newImgMap.set(scene.imageUrl, img);
                 } catch (e) {
-                    console.warn("Failed to preload image", scene.imageUrl);
+                    console.warn("Falha ao carregar imagem da cena.");
                 }
             }
             
             // Load Video if exists
-            if (scene.videoUrl && !newVidMap.has(scene.videoUrl)) {
+            if (isUsableImageUrl(scene.videoUrl) && !newVidMap.has(scene.videoUrl)) {
                 const vid = document.createElement('video');
                 vid.crossOrigin = "anonymous";
                 vid.src = scene.videoUrl;
@@ -360,7 +300,7 @@ export const ProjectEditor: React.FC = () => {
             ctx.fillRect(0, 0, width, height);
         }
     }
-  }, [video, currentSceneIndex, preloadedImages, preloadedVideos, isPlaying]);
+  }, [video, currentSceneIndex, preloadedImages, preloadedVideos, isPlaying, activeTab]);
 
   // --- HANDLERS ---
   const handleGenerateScript = async () => { 
@@ -480,7 +420,7 @@ export const ProjectEditor: React.FC = () => {
               segmentAudioDurations: finalSpokenDurations,
           });
           setEditorNotice({ kind: 'success', message: 'Áudio gerado. Agora gere ou revise os visuais.' });
-          setActiveTab('video');
+          setActiveTab('studio');
       } catch (e: any) {
           if (abort.signal.aborted) {
               setEditorNotice({ kind: 'success', message: 'Geração de áudio cancelada. Nada foi substituído.' });
@@ -650,12 +590,6 @@ export const ProjectEditor: React.FC = () => {
       // enter this function twice before the disabled prop re-renders.
       if (isUploading || isRenderingVideo) return;
 
-      let currentToken = accessToken;
-      if (project?.youtubeChannelData) {
-          setRenderStatus('Renovando sessão do YouTube…');
-          currentToken = await refreshYouTubeToken(projectId || '') || currentToken;
-      }
-
       if (!project?.youtubeChannelData) {
           toast({
               title: 'Canal do YouTube não conectado',
@@ -664,12 +598,8 @@ export const ProjectEditor: React.FC = () => {
           });
           return;
       }
-      if (!currentToken) {
-          toast({
-              title: 'Sessão do YouTube expirada',
-              description: 'Reconecte seu canal na aba Configurações do projeto.',
-              variant: 'destructive',
-          });
+      if (scheduleLater && !isFutureSchedule(scheduledDate)) {
+          setUploadError(strings.editor.invalid);
           return;
       }
 
@@ -734,34 +664,27 @@ export const ProjectEditor: React.FC = () => {
 
       try {
           // Ensure metadata exists
-          let currentMetadata = video.videoMetadata;
-          if (!currentMetadata) {
-              setRenderStatus('Gerando metadados…');
-              const summary = video.script?.segments.slice(0, 3).map(s => s.narratorText).join(" ") || "";
-              currentMetadata = await generateVideoMetadata(video.title, summary, scriptTone, project.language, video.script?.segments || [], video.script, project.channelTheme, video.format);
-              updateVideo(project.id, video.id, { videoMetadata: currentMetadata });
-          }
+          const currentMetadata = { ...metadata };
+          if (!currentMetadata.youtubeTitle.trim()) throw new Error(strings.editor.titleRequired);
 
           // Validation & cleanup
-          if (currentMetadata.youtubeTitle.length > 100) {
-              currentMetadata = { ...currentMetadata, youtubeTitle: currentMetadata.youtubeTitle.substring(0, 100) };
-          }
-          if (currentMetadata.youtubeDescription.length > 5000) {
-              currentMetadata = { ...currentMetadata, youtubeDescription: currentMetadata.youtubeDescription.substring(0, 5000) };
-          }
-
+          currentMetadata.youtubeTitle = currentMetadata.youtubeTitle.slice(0, 100);
+          currentMetadata.youtubeDescription = currentMetadata.youtubeDescription.slice(0, 5000);
           // Force isShorts if format is Portrait
           if (video.format === 'Portrait 9:16 (Shorts)' && !currentMetadata.isShorts) {
-              currentMetadata = { ...currentMetadata, isShorts: true };
+              currentMetadata.isShorts = true;
           }
 
+          if (scheduleLater && !isFutureSchedule(scheduledDate)) throw new Error(strings.editor.invalid);
+          const currentToken = await refreshYouTubeToken(project.id, project.youtubeChannelData.id);
+          if (!currentToken) throw new Error(strings.editor.missing);
           setRenderStatus('Enviando para o YouTube…');
 
           const videoId = await uploadVideoToYouTube(
               currentToken,
               fileToUpload,
               currentMetadata,
-              video.thumbnailUrl,
+              isUsableImageUrl(video.thumbnailUrl) ? video.thumbnailUrl : undefined,
               scheduledDate || undefined,
               (progress) => {
                   setUploadProgress(progress);
@@ -773,20 +696,17 @@ export const ProjectEditor: React.FC = () => {
           );
           
           const youtubeUrl = `https://youtu.be/${videoId}`;
-          updateVideo(project.id, video.id, { 
-              status: scheduledDate ? ProjectStatus.SCHEDULED : ProjectStatus.PUBLISHED,
-              youtubeUrl: youtubeUrl
+          updateVideo(project.id, video.id, {
+            ...publicationResult(youtubeUrl, scheduledDate), videoMetadata: currentMetadata,
           });
-          
-          setShowSuccessModal({ videoId, url: youtubeUrl });
-          setRenderStatus('Publicado com sucesso!');
+          setRenderStatus(scheduledDate ? strings.editor.scheduled : strings.editor.posted);
       } catch (e: any) {
           console.error("[YouTube Upload] Error:", e);
           const msg = e.message || "Erro desconhecido durante o upload.";
           
           if (msg.includes('401') || msg.includes('Token expirou') || msg.includes('Token expirado')) {
-              setUploadError("Sua sessão do YouTube expirou. Vá em Configurações → desconecte e reconecte seu canal.");
-          } else if (msg.includes('CORS') || msg.includes('conexão') || msg.includes('Failed to fetch')) {
+              setUploadError(strings.editor.expired);
+          } else if (msg.includes('CORS') || msg.includes('Failed to fetch')) {
               setShowCorsHelp(true);
           } else {
               setUploadError(msg);
@@ -897,7 +817,6 @@ export const ProjectEditor: React.FC = () => {
                                   
                                   const subEffect = scene.effect;
                                   const visualFilter = project?.visualPacing?.style === 'vintage' ? 'sepia' : 'saturate';
-                                  const mirror = false;
                                   
                                   ctx.save();
                                   ctx.globalAlpha = alpha;
@@ -1502,24 +1421,19 @@ export const ProjectEditor: React.FC = () => {
       </div>
     );
   }
-  const activeScene = video.visualScenes?.[currentSceneIndex];
-  const isProcessing = isGeneratingScript || isGeneratingAudio || isGeneratingVisuals || isRenderingVideo || isUploading;
   const audioSegmentTotal = video.script?.segments?.length || 0;
   const processingLabel = isGeneratingScript ? 'Gerando roteiro…' : isGeneratingAudio ? (generatingAudioIndex !== null && audioSegmentTotal > 0 ? `Gerando áudio: segmento ${generatingAudioIndex + 1} de ${audioSegmentTotal}` : 'Gerando áudio…') : isGeneratingVisuals ? (visualsProgress ? `Gerando visuais: cena ${visualsProgress.done} de ${visualsProgress.total}` : generatingIndex !== null && audioSegmentTotal > 0 ? `Gerando visuais: segmento ${generatingIndex + 1} de ${audioSegmentTotal}` : 'Gerando visuais…') : isRenderingVideo ? `${renderStatus} (${renderProgress}%)` : isUploading ? `Uploading ${uploadProgress}%` : 'Processando';
   // Stepper honesto: concluído só com dado real, nunca pela posição da aba.
+  const metadata = {
+    youtubeTitle: video.title, youtubeDescription: video.script?.description || '', tags: [] as string[],
+    visibility: 'private' as const, ...video.videoMetadata,
+  };
   const stepCompleted: Record<string, boolean> = {
     script: !!video.script?.segments?.length,
     audio: !!video.audioUrl,
-    video: !!video.visualScenes?.length,
     studio: !!video.audioUrl && !!video.visualScenes?.length,
     publish: !!video.youtubeUrl,
   };
-  let contiguousCompleted = 0;
-  for (const step of steps) {
-    if (!stepCompleted[step.id]) break;
-    contiguousCompleted += 1;
-  }
-  const stepperTrackPercent = contiguousCompleted === 0 ? 0 : ((contiguousCompleted - 1) / (steps.length - 1)) * 100;
 
   // DETERMINE PLAYER CLASS BASED ON FORMAT
   const isShort = video.format && video.format.includes('9:16');
@@ -1530,104 +1444,22 @@ export const ProjectEditor: React.FC = () => {
   if (isSquare) playerClass = "w-full max-w-2xl aspect-square";
 
   return (
-    <div className="flex flex-col gap-8 relative pb-32 min-h-screen">
-        {/* TOP HEADER */}
-        <div className="flex flex-col gap-6">
-            <div className="flex items-center gap-4">
-                <Link to={`/project/${project.id}`} aria-label={`Voltar para o projeto ${project.title}`} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-3 bg-white/5 hover:bg-white/10 rounded-xl text-slate-300 hover:text-white transition-colors border border-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
-                    <ArrowLeft className="w-5 h-5" aria-hidden="true" />
-                </Link>
-                <div className="min-w-0">
-                    <nav aria-label="Você está aqui" className="mb-1">
-                        <ol className="flex flex-wrap items-center gap-1.5 text-sm text-slate-400">
-                            <li>
-                                <Link to={`/project/${project.id}`} className="hover:text-white underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded">{project.title}</Link>
-                            </li>
-                            <li aria-hidden="true"><ChevronRight className="w-4 h-4 text-slate-500" /></li>
-                            <li aria-current="page" className="text-slate-200 font-medium truncate max-w-[60vw]">{video.title}</li>
-                        </ol>
-                    </nav>
-                    <h2 className="text-2xl font-bold text-white mb-1 tracking-tight">{video.title}</h2>
-                    <div className="flex items-center gap-2 text-sm text-slate-400 font-medium">
-                        <span>{project.channelTheme}</span>
-                        <div className="w-1 h-1 bg-slate-600 rounded-full"></div>
-                        <span className="text-orange-400">{video.targetDuration}</span>
-                        <div className="w-1 h-1 bg-slate-600 rounded-full"></div>
-                        <span className="text-slate-400">{video.format || '16:9'}</span>
-                    </div>
-                </div>
-            </div>
-
-            {/* OPTIMIZED PROGRESS BAR */}
-            <div className="w-full bg-[#0F1629]/80 backdrop-blur-xl border border-white/5 rounded-3xl p-6 shadow-2xl relative overflow-hidden">
-                {/* Active Step Glow Background */}
-                <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-r from-orange-500/5 via-transparent to-transparent opacity-50 pointer-events-none"></div>
-
-                <div className="relative flex items-center justify-between px-4 md:px-12">
-                    
-                    {/* Track Lines Container */}
-                    <div className="absolute top-1/2 left-0 right-0 h-1 -translate-y-1/2 -z-0 mx-10 md:mx-20">
-                         {/* Inactive Track */}
-                         <div className="w-full h-full bg-slate-800/80 rounded-full absolute top-0 left-0"></div>
-                         {/* Active Progress Track */}
-                         <div 
-                            className="h-full bg-gradient-to-r from-orange-600 to-amber-500 rounded-full absolute top-0 left-0 transition-all duration-700 ease-out shadow-[0_0_12px_rgba(249,115,22,0.6)]"
-                            style={{ width: `${stepperTrackPercent}%` }}
-                         ></div>
-                    </div>
-
-                    {steps.map((step) => {
-                        const isActive = activeTab === step.id;
-                        const isCompleted = !!stepCompleted[step.id];
-
-                        return (
-                            <button
-                                key={step.id}
-                                type="button"
-                                onClick={() => setActiveTab(step.id)}
-                                aria-current={isActive ? 'step' : undefined}
-                                aria-label={`${step.label}${isCompleted ? ' (concluído)' : ' (pendente)'}${isActive ? ' — etapa atual' : ''}`}
-                                className="group relative flex flex-col items-center gap-3 min-h-[44px] min-w-[44px] rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F1629] z-10"
-                            >
-                                {/* Circle Container */}
-                                <div className={`
-                                    w-12 h-12 md:w-14 md:h-14 rounded-full flex items-center justify-center border-2 
-                                    transition-all duration-500 ease-out relative shadow-xl
-                                    ${isActive 
-                                        ? 'bg-[#0F1629] border-orange-500 text-orange-400 scale-110 shadow-[0_0_30px_rgba(249,115,22,0.4)]' 
-                                        : isCompleted 
-                                            ? 'bg-[#0F1629] border-green-500/50 text-green-400' 
-                                            : 'bg-[#0F1629] border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200'
-                                    }
-                                `}>
-                                    {isCompleted && !isActive ? (
-                                        <CheckCircle className="w-5 h-5 md:w-6 md:h-6" />
-                                    ) : (
-                                        <step.icon className={`w-5 h-5 md:w-6 md:h-6 transition-transform duration-300 ${isActive ? 'scale-110' : ''}`} />
-                                    )}
-                                    
-                                    {/* Active Ripple */}
-                                    {isActive && (
-                                        <div className="absolute inset-0 rounded-full border border-orange-500 opacity-0 animate-ping"></div>
-                                    )}
-                                </div>
-
-                                {/* Label Area */}
-                                <div className={`flex flex-col items-center gap-0.5 transition-all duration-300 ${isActive ? '-translate-y-1' : ''}`}>
-                                    <span className={`text-xs font-bold uppercase tracking-widest transition-colors duration-300 ${isActive ? 'text-white' : isCompleted ? 'text-slate-300' : 'text-slate-400'}`}>
-                                        {step.label}
-                                    </span>
-                                    <span className={`text-xs font-medium hidden md:block transition-all duration-500 ${isActive ? 'text-orange-300 opacity-100 max-h-5' : 'opacity-0 max-h-0 overflow-hidden'}`}>
-                                        {step.desc}{isCompleted ? ' · concluído' : ''}
-                                    </span>
-                                    <span className="sr-only">{isCompleted ? 'Concluído' : 'Pendente'}</span>
-                                </div>
-                            </button>
-                        );
-                    })}
-                </div>
-            </div>
-        </div>
+    <div className="flex flex-col gap-5">
+      <header>
+        <Link className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground" to={`/project/${project.id}`}>
+          <ArrowLeft size={16}/>{project.title}
+        </Link>
+        <h1 className="font-display text-xl font-bold sm:text-2xl break-words">{video.title}</h1>
+        <nav className="mt-4 grid grid-cols-4 border-b" aria-label={strings.pages.videoEditor}>
+          {steps.map(({id,label,icon:Icon}) => <button key={id} type="button" onClick={() => setActiveTab(id)}
+            aria-current={activeTab === id ? 'step' : undefined}
+            className={`flex min-w-0 flex-col items-center justify-center gap-1 border-b-2 py-3 text-xs font-semibold sm:flex-row sm:gap-2 sm:text-sm
+              ${activeTab === id ? 'border-brand text-brand' : 'border-transparent text-muted-foreground hover:text-strong'}`}>
+            {stepCompleted[id] ? <CheckCircle size={17} className="text-success"/> : <Icon size={17}/>}
+            {label}
+          </button>)}
+        </nav>
+      </header>
 
         {editorNotice && (
             <div
@@ -1659,7 +1491,7 @@ export const ProjectEditor: React.FC = () => {
         )}
 
         {(isGeneratingScript || isGeneratingAudio || isGeneratingVisuals) && (
-            <div className="rounded-2xl border border-white/10 bg-[#0F1629]/80 px-4 py-3" aria-live="polite">
+            <div className="rounded-2xl border border-white/10 bg-surface/80 px-4 py-3" aria-live="polite">
                 <div className="flex flex-wrap items-center gap-3">
                     <Loader2 className="w-5 h-5 text-orange-400 animate-spin flex-shrink-0" aria-hidden="true" />
                     <p className="flex-1 min-w-[200px] text-sm text-slate-200">{processingLabel}</p>
@@ -1721,26 +1553,12 @@ export const ProjectEditor: React.FC = () => {
                     onPlay={playAudio}
                     onStop={stopPlayback}
                     onOpenConfig={() => setIsConfigModalOpen(true)}
-                    onNextTab={() => setActiveTab('video')}
-                    onPreviewVoice={handlePreviewVoice}
-                    isPreviewingVoice={isPreviewingVoice}
+                    onNextTab={() => setActiveTab('studio')}
                 />
             )}
 
-            {activeTab === 'video' && (
-                <VisualsTab
-                    video={video}
-                    isShort={isShort}
-                    isGeneratingVisuals={isGeneratingVisuals}
-                    generatingIndex={generatingIndex}
-                    onGenerateAll={() => requestGenerateAllVisuals(false)}
-                    onRegenerateAll={() => requestGenerateAllVisuals(true)}
-                    onRegenerateSingle={requestGenerateSingleVisual}
-                    onOpenStudio={() => setActiveTab('studio')}
-                />
-            )}
-
-            {(activeTab === 'studio' || (activeTab === 'video' && !!video.visualScenes?.length)) && (
+            {activeTab === 'studio' && <div className="space-y-6">
+              {!!video.visualScenes?.length && (
                 <StudioTab
                     video={video}
                     isShort={isShort}
@@ -1761,11 +1579,21 @@ export const ProjectEditor: React.FC = () => {
                     onMusicVolumeChange={setMusicVolume}
                     onGenerateMusic={handleGenerateMusic}
                 />
-            )}
+              )}
+                <VisualsTab
+                    video={video}
+                    isShort={isShort}
+                    isGeneratingVisuals={isGeneratingVisuals}
+                    generatingIndex={generatingIndex}
+                    onGenerateAll={() => requestGenerateAllVisuals(false)}
+                    onRegenerateAll={() => requestGenerateAllVisuals(true)}
+                    onRegenerateSingle={requestGenerateSingleVisual}
+                />
+            </div>}
 
             {activeTab === 'publish' && (
                 <PublishTab
-                    video={video}
+                    video={{ ...video, videoMetadata: metadata }}
                     project={project}
                     isRenderingVideo={isRenderingVideo}
                     renderStatus={renderStatus}
@@ -1777,6 +1605,12 @@ export const ProjectEditor: React.FC = () => {
                     isGeneratingThumbnail={isGeneratingThumbnail}
                     isGeneratingMetadata={isGeneratingMetadata}
                     scheduledDate={scheduledDate}
+                    scheduleLater={scheduleLater}
+                    onScheduleMode={(later) => {
+                      setScheduleLater(later);
+                      if (!later) setScheduledDate('');
+                      setUploadError(null);
+                    }}
                     onRenderAndDownload={() => handleRenderAndDownload(true)}
                     onRealUpload={handleRealUpload}
                     onGenerateThumbnail={requestGenerateThumbnail}
@@ -1787,82 +1621,20 @@ export const ProjectEditor: React.FC = () => {
                     onShowTroubleshooting={() => setShowTroubleshooting(true)}
                     onShowThumbnailTroubleshooting={() => setShowThumbnailTroubleshooting(true)}
                     onUpdateVideoMetadata={(field, value) =>
-                        updateVideo(project.id, video.id, { videoMetadata: { ...video.videoMetadata!, [field]: value } })
+                        updateVideo(project.id, video.id, { videoMetadata: { ...metadata, [field]: value } })
                     }
-                    onClearYoutubeUrl={() => updateVideo(project.id, video.id, { youtubeUrl: undefined })}
+                    onClearYoutubeUrl={() => updateVideo(project.id, video.id, {
+                      youtubeUrl: undefined, scheduledDate: undefined, status: ProjectStatus.VIDEO_GENERATED
+                    })}
                 />
             )}
 
         </div>
 
-                {/* FLOATING STATUS BAR */}
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50">
-            <div className="bg-[#0B1121]/80 backdrop-blur-xl border border-white/10 rounded-full shadow-2xl px-6 py-2 flex items-center gap-4">
-                 <div className="flex items-center gap-2 text-xs font-mono">
-                     <div className={`w-2 h-2 rounded-full ${isProcessing ? 'bg-orange-500 animate-pulse' : 'bg-green-500'}`}></div>
-                     <span aria-live="polite" className={isProcessing ? 'text-orange-300' : 'text-slate-300'}>{isProcessing ? processingLabel : 'Pronto'}</span>
-                 </div>
-                 {activeTab==='script' && (
-                     <>
-                         <div className="h-4 w-px bg-white/10"></div>
-                         <button type="button" onClick={()=>setIsConfigModalOpen(true)} aria-label="Configurações do roteiro" title="Configurações do roteiro" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center hover:bg-white/10 rounded-full text-slate-300 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"><Settings className="w-5 h-5" aria-hidden="true"/></button>
-                     </>
-                 )}
-            </div>
-        </div>
-
-        {/* SUCCESS MODAL */}
-        {showSuccessModal && (
-            <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-in fade-in duration-300">
-                <div className="bg-[#0B1121] border border-green-500/20 rounded-3xl p-8 max-w-md w-full shadow-2xl text-center space-y-6">
-                    <div className="w-20 h-20 bg-green-500/10 rounded-full flex items-center justify-center mx-auto border border-green-500/20">
-                        <CheckCircle className="w-10 h-10 text-green-500" />
-                    </div>
-                    <div>
-                        <h2 className="text-2xl font-bold text-white">Vídeo Postado!</h2>
-                        <p className="text-slate-400 text-sm mt-2">Seu vídeo foi enviado com sucesso para o YouTube.</p>
-                    </div>
-                    
-                    <div className="bg-black/40 p-4 rounded-2xl border border-white/5 space-y-3">
-                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Link do Vídeo</p>
-                        <div className="flex items-center gap-2 bg-slate-900 p-2 rounded-lg border border-white/5">
-                            <span className="text-xs text-slate-300 truncate flex-1">{showSuccessModal.url}</span>
-                            <button type="button" 
-                                onClick={() => {
-                                    navigator.clipboard.writeText(showSuccessModal.url);
-                                    // Could add a temporary "Copied!" state here
-                                }}
-                                className="p-1.5 hover:bg-white/10 rounded-md text-slate-400 hover:text-white transition-colors"
-                            >
-                                <Copy className="w-4 h-4" />
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="flex flex-col gap-3">
-                        <a 
-                            href={showSuccessModal.url} 
-                            target="_blank" 
-                            rel="noopener noreferrer"
-                            className="w-full py-4 bg-white text-black rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-slate-200 transition-all"
-                        >
-                            <ExternalLink className="w-5 h-5" /> Abrir no YouTube
-                        </a>
-                        <button type="button" 
-                            onClick={() => setShowSuccessModal(null)}
-                            className="w-full py-3 text-slate-400 hover:text-white font-medium transition-colors"
-                        >
-                            Fechar
-                        </button>
-                    </div>
-                </div>
-            </div>
-        )}
-
         {/* THUMBNAIL TROUBLESHOOTING MODAL */}
         {showThumbnailTroubleshooting && (
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-300">
-                <div role="dialog" aria-modal="true" aria-labelledby="thumbnail-guide-title" className="bg-[#0F1629] border border-white/10 rounded-3xl p-8 max-w-2xl w-full shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto custom-scrollbar">
+                <div role="dialog" aria-modal="true" aria-labelledby="thumbnail-guide-title" className="bg-surface border border-white/10 rounded-3xl p-8 max-w-2xl w-full shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto custom-scrollbar">
                     <div className="flex items-center justify-between gap-4">
                         <div className="flex items-center gap-4">
                             <div className="p-3 bg-orange-500/10 rounded-2xl border border-orange-500/20">
@@ -1927,7 +1699,7 @@ export const ProjectEditor: React.FC = () => {
                                 setEditorNotice({ kind: 'success', message: 'Status das chaves resetado. Tente gerar a thumbnail novamente.' });
                                 setShowThumbnailTroubleshooting(false);
                             }}
-                            className="flex-1 min-h-[44px] py-3 px-4 bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-sm font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+                            className="flex-1 min-h-[44px] py-3 px-4 bg-brand hover:bg-orange-400 text-brand-foreground rounded-xl text-sm font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
                         >
                             Resetar chaves e tentar novamente
                         </button>
@@ -1946,7 +1718,7 @@ export const ProjectEditor: React.FC = () => {
         {/* TROUBLESHOOTING MODAL */}
         {showTroubleshooting && (
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-300">
-                <div className="bg-[#0F1629] border border-white/10 rounded-3xl p-8 max-w-2xl w-full shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto custom-scrollbar">
+                <div className="bg-surface border border-white/10 rounded-3xl p-8 max-w-2xl w-full shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto custom-scrollbar">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-4">
                             <div className="p-3 bg-red-500/10 rounded-2xl border border-red-500/20">
@@ -2052,7 +1824,7 @@ export const ProjectEditor: React.FC = () => {
         {/* CONFIG MODAL (Portal) */}
         {showCorsHelp && (
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-300">
-                <div className="bg-[#0F1629] border border-white/10 rounded-3xl p-8 max-w-lg w-full shadow-2xl space-y-6">
+                <div className="bg-surface border border-white/10 rounded-3xl p-8 max-w-lg w-full shadow-2xl space-y-6">
                     <div className="flex items-center gap-4">
                         <div className="p-3 bg-red-500/10 rounded-2xl border border-red-500/20">
                             <AlertTriangle className="w-8 h-8 text-red-400" />
@@ -2156,7 +1928,7 @@ export const ProjectEditor: React.FC = () => {
         {(activeTab === 'script' || activeTab === 'audio') && isConfigModalOpen && createPortal(
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
                 <div aria-hidden="true" className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setIsConfigModalOpen(false)}></div>
-                <div role="dialog" aria-modal="true" aria-labelledby="editor-config-title" className="relative bg-[#0F1629] border border-white/10 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
+                <div role="dialog" aria-modal="true" aria-labelledby="editor-config-title" className="relative bg-surface border border-white/10 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
                     <div className="bg-white/5 p-4 border-b border-white/5 flex justify-between items-center">
                         <h3 id="editor-config-title" className="font-bold text-white flex items-center gap-2"><Sliders className="w-5 h-5" aria-hidden="true" /> {activeTab === 'script' ? 'Configuração do roteiro' : 'Configuração da voz'}</h3>
                         <button type="button" autoFocus onClick={() => setIsConfigModalOpen(false)} aria-label="Fechar configuração" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"><X className="w-5 h-5 text-slate-300" aria-hidden="true" /></button>
@@ -2165,7 +1937,7 @@ export const ProjectEditor: React.FC = () => {
                         {activeTab === 'script' && (
                              <>
                                 <label htmlFor="editor-script-tone" className="block text-xs font-bold text-slate-300 uppercase">Tom do roteiro</label>
-                                <select id="editor-script-tone" value={scriptTone} onChange={(e) => setScriptTone(e.target.value)} className="w-full min-h-[44px] bg-black/40 border border-white/10 rounded-lg p-2 text-white text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">{TONE_OPTIONS.map(tone=><option key={tone} value={tone}>{tone}</option>)}</select>
+                                <select id="editor-script-tone" value={scriptTone} onChange={(e) => setScriptTone(e.target.value)} className="w-full min-h-[44px] bg-black/40 border border-white/10 rounded-lg p-2 text-white text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">{Object.entries(strings.options.tones).map(([tone, label])=><option key={tone} value={tone}>{label}</option>)}</select>
                                 <label htmlFor="editor-script-context" className="block text-xs font-bold text-slate-300 uppercase">Contexto adicional</label>
                                 <textarea id="editor-script-context" value={scriptContext} onChange={(e)=>setScriptContext(e.target.value)} placeholder="Detalhes que o roteiro deve considerar (opcional)" className="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-white text-sm h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400" />
                                 <button type="button" onClick={requestGenerateScript} disabled={isGeneratingScript} className="w-full min-h-[44px] bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white py-3 rounded-lg font-bold mt-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">{isGeneratingScript ? 'Gerando roteiro…' : video.script?.segments?.length ? 'Regenerar roteiro' : 'Gerar roteiro'}</button>

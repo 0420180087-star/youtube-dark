@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { startPanelLogin, finishPanelLogin } from '../services/panelLogin';
 import { Loader2, LogIn, ShieldAlert, Zap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { whoAmI } from '../services/userDataService';
@@ -18,7 +19,7 @@ type CheckState = 'idle' | 'checking' | 'denied' | 'error';
  * então esta tela é apenas a experiência — a trava real é no servidor.
  */
 export const Login: React.FC = () => {
-  const { user, isReady, isLoading, googleClientId, setGoogleClientId, login, logout } = useAuth();
+  const { user, isReady, isLoading, googleClientId, setGoogleClientId, login, logout, loginError, acceptLogin } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -56,13 +57,24 @@ export const Login: React.FC = () => {
     }
   }, [user?.email, from, navigate]);
 
+  const receiving = useRef(false);
   useEffect(() => {
+    if (isReady && location.pathname === '/oauth/callback' && !receiving.current) {
+      receiving.current = true;
+      const query = new URLSearchParams(location.search);
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+      setCheck('checking');
+      void finishPanelLogin(query).then(acceptLogin).then(() => navigate('/', { replace: true }))
+        .catch(() => navigate('/entrar', { replace: true, state: { failed: true } }));
+      return;
+    }
+    if (receiving.current && location.pathname === '/oauth/callback') return;
     if (!isReady || !user?.email) {
       setCheck('idle');
       return;
     }
     void runCheck();
-  }, [isReady, user?.email, runCheck]);
+  }, [isReady, user?.email, runCheck, location.pathname, location.search, navigate, acceptLogin]);
 
   const checking = check === 'checking';
 
@@ -140,7 +152,13 @@ export const Login: React.FC = () => {
                 )}
                 {strings.login.googleButton}
               </Button>
-
+              {(loginError || location.state?.failed || detail && check === 'idle') && (
+                <p role="alert" className="text-sm text-danger-soft">{loginError || strings.login.loginFailed}</p>
+              )}
+              {googleClientId && <Button type="button" variant="outline" className="min-h-[44px]"
+                onClick={() => void startPanelLogin(googleClientId).catch(() => setDetail(strings.login.loginFailed))}>
+                {strings.login.sameTab}
+              </Button>}
               {check === 'error' && (
                 <Button
                   type="button"
@@ -183,7 +201,6 @@ export const Login: React.FC = () => {
           )}
         </section>
 
-        <p className="text-center text-xs text-subtle">{strings.login.footer}</p>
       </main>
     </div>
   );

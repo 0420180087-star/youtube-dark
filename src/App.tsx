@@ -9,9 +9,9 @@ import { Loader2 } from 'lucide-react';
 import { strings } from './lib/strings';
 
 const Login = React.lazy(() => import('./pages/Login').then(module => ({ default: module.Login })));
-const Dashboard = React.lazy(() => import('./pages/Dashboard').then(module => ({ default: module.Dashboard })));
 const ProjectEditor = React.lazy(() => import('./pages/ProjectEditor').then(module => ({ default: module.ProjectEditor })));
 const ProjectHub = React.lazy(() => import('./pages/ProjectHub').then(module => ({ default: module.ProjectHub })));
+const Automation = React.lazy(() => import('./pages/Scheduler').then(module => ({ default: module.Automation })));
 const Scheduler = React.lazy(() => import('./pages/Scheduler').then(module => ({ default: module.Scheduler })));
 const ProjectsList = React.lazy(() => import('./pages/ProjectsList').then(module => ({ default: module.ProjectsList })));
 const Settings = React.lazy(() => import('./pages/Settings').then(module => ({ default: module.Settings })));
@@ -42,7 +42,7 @@ const App: React.FC = () => {
                 <Route
                   path="/oauth/callback"
                   element={
-                    <RequireOwner>
+                    new URLSearchParams(window.location.search).get('state')?.startsWith('panel.') ? <Login /> : <RequireOwner>
                       <OAuthCallback />
                     </RequireOwner>
                   }
@@ -56,10 +56,11 @@ const App: React.FC = () => {
                       <Layout>
                         <Suspense fallback={<PageLoader />}>
                           <Routes>
-                            <Route path="/" element={<Dashboard />} />
+                            <Route path="/" element={<ProjectsList />} />
                             <Route path="/project/:id" element={<ProjectHub />} />
                             <Route path="/project/:projectId/video/:videoId/editor" element={<ProjectEditor />} />
                             <Route path="/projects" element={<ProjectsList />} />
+                            <Route path="/automation" element={<Automation />} />
                             <Route path="/scheduler" element={<Scheduler />} />
                             <Route path="/settings" element={<Settings />} />
                             <Route path="*" element={<NotFound />} />

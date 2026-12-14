@@ -110,7 +110,7 @@ export function resolveAudioProfile(project?: Pick<Project, 'audioStyle' | 'defa
 
 /** Prioridade efetiva de uma etapa ('auto' quando nada foi escolhido). */
 export function providerForProject(
-  project?: Pick<Project, 'generationPriority'> | null,
+  project?: { generationPriority?: Partial<GenerationPriority> } | null,
   stage: keyof GenerationPriority = 'images',
 ): GenerationProvider {
   return resolveGenerationProvider(project?.generationPriority, stage);

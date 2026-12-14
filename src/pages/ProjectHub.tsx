@@ -1,21 +1,24 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useProjects } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
 import { ProjectStatus, VideoDuration, ProjectIdea, LibraryItemType, VideoFormat, VisualPacingStyle, GenerationProvider, AudioStyleId, Project } from '../types';
-import { generateVoiceover, decodeAudioData, generateVideoIdeas, VideoIdea } from '../services/geminiService';
+import { generateVoiceover, decodeAudioData, generateVideoIdeas } from '../services/geminiService';
 import { AUDIO_STYLES, GENERATION_PROVIDER_LABELS } from '../services/generationPreferences';
 import { calculateNextRunTime } from '../services/automationService';
 import { isUsableImageUrl } from '../services/projectSync';
-import { getHermesModels, type HermesModelSource } from '../services/userDataService';
-import { ProjectIdChip, ForceRunPanel } from '../components/ProjectIdTools';
+import { deleteProjectAuth, getHermesModels, type HermesModelSource } from '../services/userDataService';
+import { ForceRunPanel } from '../components/ProjectIdTools';
+import { strings } from '../lib/strings';
 import { formatDate, formatDateTime } from '../lib/datetime';
-import { 
-    ArrowLeft, Film, Clock, FileText, Mic, Image as ImageIcon, 
-    MoreVertical, Play, Calendar, Save, Trash2, AlertOctagon, 
-    User, LogOut, CheckCircle, Youtube, Plus, X, Loader2, Volume2, Globe, Timer, BarChart3, MessageSquare, Sparkles, Lightbulb, ArrowRight, Ban, RefreshCw, History, BrainCircuit, Bot, BookOpen, Link as LinkIcon, File, UploadCloud, MonitorPlay, ChevronDown, ChevronUp, Zap, Search, ChevronRight
+import {
+  ArrowLeft, Film, Clock, FileText, Mic, Play, Save, Trash2, AlertOctagon, User, LogOut, CheckCircle,
+  Youtube, Plus, X, Loader2, Volume2, Globe, Timer, BarChart3, Sparkles, ArrowRight, Ban, RefreshCw,
+  BrainCircuit, Bot, BookOpen, Link as LinkIcon, File, UploadCloud, MonitorPlay, Zap, Search, History,
 } from 'lucide-react';
+
+const pacing = [[1,1,10,'static'],[1,2,6,'dynamic'],[2,3,4,'cinematic'],[3,5,2,'fast-cuts']] as const;
 
 /**
  * Quem monta o video final. Quando o projeto ainda nao escolheu explicitamente,
@@ -41,55 +44,12 @@ const statusConfig: Record<ProjectStatus, { color: string; bg: string; border: s
 const normalizeSearchText = (value: string) =>
     value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-const VOICE_OPTIONS = [
-    { id: 'Fenrir', label: 'Brutus (Masculino - Voz Profunda & Grave)' },
-    { id: 'Charon', label: 'César (Masculino - Narrador Sério)' },
-    { id: 'Puck', label: 'Felipe (Masculino - Neutro & Explicativo)' },
-    { id: 'Zephyr', label: 'André (Masculino - Rápido & Jornalístico)' },
-    { id: 'Kore', label: 'Clara (Feminino - Suave & Misteriosa)' },
-    { id: 'Aoede', label: 'Luna (Feminino - Infantil & Animada)' }, // Alias for Kids tone
-    { id: 'Leda', label: 'Sofia (Feminino - Acolhedora & Storyteller)' }
-];
-
-const TONE_OPTIONS = [
-    'Suspenseful & Dark (Horror)',
-    'Children\'s Story (Kids/Fairy Tale)', // Added tone
-    'True Crime Analysis (Serious)',
-    'Educational & Explanatory (Clear)',
-    'Documentary Style (Formal)',
-    'Fast-paced Facts (Viral/Shorts)',
-    'Enthusiastic Vlog (Personal)',
-    'Calm & Cozy (ASMR/Relax)',
-    'Motivational & Energetic (Coach)',
-    'Tech Reviewer (Crisp & Critical)',
-    'High-Energy Gaming (Loud)',
-    'Professional Business (Corporate)',
-    'Urban Legend Storyteller (Folklore)'
-];
-
-const LANGUAGE_OPTIONS = [
-    'Portuguese (BR)',
-    'English (US)',
-    'English (UK)',
-    'Spanish (ES)',
-    'Spanish (MX)',
-    'French',
-    'German',
-    'Italian',
-    'Japanese',
-    'Korean'
-];
-
-const FORMAT_OPTIONS: VideoFormat[] = [
-    'Landscape 16:9',
-    'Portrait 9:16 (Shorts)',
-    'Square 1:1'
-];
+const VOICE_OPTIONS = strings.options.voices;
 
 export const ProjectHub: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const { getProject, updateProject, deleteProject, addVideo, deleteVideo, updateIdeaStatus, saveGeneratedIdeas, removeIdeaFromHistory, addLibraryItem, deleteLibraryItem, isLoading: isProjectsLoading } = useProjects();
-  const { user, googleClientId, isLoading: isAuthLoading, disconnectYoutube, connectYoutube } = useAuth();
+  const { user, isLoading: isAuthLoading, connectYoutube } = useAuth();
   
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -154,14 +114,15 @@ export const ProjectHub: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isPreviewingVoice, setIsPreviewingVoice] = useState(false);
   
-  // UI State for Description
-  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
+  const [editDescription, setEditDescription] = useState(project?.description || '');
+  const [ideaView, setIdeaView] = useState<'new'|'used'|'dismissed'>('new');
 
   // Sync project data -> edit states whenever project loads or changes
   // This fixes the bug where settings revert to defaults when project loads async
   useEffect(() => {
     if (!project) return;
     setEditTitle(project.title || '');
+    setEditDescription(project.description || '');
     setEditTheme(project.channelTheme || '');
     setEditTone(project.defaultTone || 'Suspenseful and Dark');
     setEditVoice(project.defaultVoice || 'Fenrir');
@@ -202,6 +163,7 @@ export const ProjectHub: React.FC = () => {
     project != null && (
       editTitle !== (project.title || '') ||
       editTheme !== (project.channelTheme || '') ||
+      editDescription !== (project.description || '') ||
       editTone !== (project.defaultTone || 'Suspenseful and Dark') ||
       editVoice !== (project.defaultVoice || 'Fenrir') ||
       editLanguage !== (project.language || 'Portuguese (BR)') ||
@@ -404,10 +366,6 @@ export const ProjectHub: React.FC = () => {
         setEditPexelsPercent(100 - val);
     };
 
-    const handlePexelsPercentChange = (val: number) => {
-        setEditPexelsPercent(val);
-        setEditGeminiPercent(100 - val);
-    };
 
     const handleSaveSettings = () => {
         setIsSaving(true);
@@ -419,7 +377,9 @@ export const ProjectHub: React.FC = () => {
             autoGenerate: editAutoGenerate,
             nextScheduledRun: project.scheduleSettings?.nextScheduledRun
         };
-        if (editAutoGenerate && !wasAutoGenerate) {
+        const timingChanged = editFreq !== project.scheduleSettings?.frequencyDays ||
+          editTimeStart !== project.scheduleSettings?.timeWindowStart || editTimeEnd !== project.scheduleSettings?.timeWindowEnd;
+        if (editAutoGenerate && (!wasAutoGenerate || timingChanged)) {
             nextScheduleSettings.nextScheduledRun = calculateNextRunTime(nextScheduleSettings).toISOString();
         }
 
@@ -431,7 +391,7 @@ export const ProjectHub: React.FC = () => {
             language: editLanguage,
             defaultDuration: editDuration,
             defaultFormat: editFormat,
-            description: project.description || '',
+            description: editDescription,
             autoGenerateShorts: editAutoShorts,
             visualSourceMix: {
                 geminiPercentage: editGeminiPercent,
@@ -531,9 +491,14 @@ export const ProjectHub: React.FC = () => {
       await connectYoutube(project.id);
   };
 
-  const handleDisconnectChannel = () => {
+  const handleDisconnectChannel = async () => {
       setIsDisconnectConfirmOpen(false);
-      disconnectYoutube();
+      try {
+          await deleteProjectAuth(project.id);
+      } catch {
+          setHubNotice({ kind: 'error', message: 'Não foi possível desvincular o canal. Tente novamente.' });
+          return;
+      }
       updateProject(project.id, {
           isYoutubeConnected: false,
           youtubeChannelData: undefined,
@@ -593,70 +558,33 @@ export const ProjectHub: React.FC = () => {
   );
   const hasVideoFilter = normalizedVideoSearch !== '' || videoStatusFilter !== 'all';
 
-  const scrollToSettingsSection = (sectionId: string) => {
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      document.getElementById(sectionId)?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-  };
+  const copy = strings.hub;
+  const section = Object.keys(copy.sections).find(k => k === searchParams.get('section')) || 'general';
+  const history = ideaView === 'used' ? usedIdeas : dismissedIdeas;
+  const legacy = ideaView === 'used' ? project.usedIdeas?.filter(topic => !project.ideas?.some(i => i.topic === topic)) || [] : [];
+  const schedule = project.scheduleSettings;
 
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-        
-        {/* Header Section */}
-        <div className="flex flex-col gap-4">
-            <nav aria-label="Caminho de navegação" className="flex items-center gap-1.5 text-sm min-w-0">
-                <Link to="/projects" className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors group min-h-[44px] px-1 -ml-1 rounded-lg">
-                    <ArrowLeft aria-hidden="true" className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-                    Projetos
-                </Link>
-                <ChevronRight aria-hidden="true" className="w-4 h-4 text-slate-600 flex-shrink-0" />
-                <span aria-current="page" className="text-slate-200 font-medium truncate">{project.title}</span>
-            </nav>
-            
-            <div className="flex flex-col md:flex-row justify-between items-start gap-4 border-b border-slate-800 pb-6">
-                <div className="flex-1 min-w-0">
-                    <h1 className="text-3xl font-bold text-white mb-2 tracking-tight">{project.title}</h1>
-                    {project.channelTheme && project.channelTheme !== project.title && (
-                        <p className="text-sm text-slate-400 mb-2">Tema do canal: <span className="text-slate-200">{project.channelTheme}</span></p>
-                    )}
-                    
-                    {/* Expandable Description */}
-                    <div className="relative group">
-                        <div 
-                            className={`text-slate-400 text-sm leading-relaxed max-w-4xl transition-all duration-300 ${isDescriptionExpanded ? '' : 'line-clamp-3'}`}
-                        >
-                            {project.description || "Sem descrição."}
-                        </div>
-                        {project.description && project.description.length > 200 && (
-                            <button type="button" 
-                                onClick={() => setIsDescriptionExpanded(!isDescriptionExpanded)}
-                                className="mt-1 min-h-[40px] text-sm font-bold text-orange-400 hover:text-orange-300 flex items-center gap-1 transition-colors"
-                            >
-                                {isDescriptionExpanded ? (
-                                    <>Mostrar menos <ChevronUp aria-hidden="true" className="w-4 h-4" /></>
-                                ) : (
-                                    <>Ler mais <ChevronDown aria-hidden="true" className="w-4 h-4" /></>
-                                )}
-                            </button>
-                        )}
-                    </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 md:gap-4 text-xs md:text-sm text-slate-500 flex-shrink-0 mt-2 md:mt-0">
-                    {project.language && (
-                        <div className="flex items-center gap-1.5 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 text-orange-200/80">
-                            <Globe className="w-3.5 h-3.5 text-orange-500" />
-                            {project.language}
-                        </div>
-                    )}
-                    <div className="flex items-center gap-1.5 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
-                        <Calendar className="w-3.5 h-3.5" />
-                        Criado em {formatDate(project.createdAt)}
-                    </div>
-                    {/* ID do projeto: usado na execução forçada do GitHub Actions */}
-                    <ProjectIdChip id={project.id} />
-                </div>
-            </div>
-        </div>
+    <div className="space-y-5">
+        <header>
+          <Link className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground" to="/projects">
+            <ArrowLeft size={16}/>{strings.pages.projects}
+          </Link>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="min-w-0 break-words font-display text-2xl font-bold sm:text-3xl">{project.title}</h1>
+            {activeTab === 'videos' && <button className="ds-button ds-primary" onClick={handleOpenVideoModal}>
+              <Plus size={18}/>{copy.newVideo}
+            </button>}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-5 text-sm text-muted-foreground">
+            <Link className="action-link gap-2" to="?tab=settings&section=channel">
+              <Youtube size={17}/>{project.youtubeChannelData?.title || strings.projects.channelMissing}
+            </Link>
+            <Link to="?tab=settings&section=schedule">{schedule?.autoGenerate ? strings.projects.automate : strings.projects.paused}
+              {schedule?.autoGenerate && schedule.nextScheduledRun && ` · ${formatDateTime(schedule.nextScheduledRun)}`}
+            </Link>
+          </div>
+        </header>
 
         {hubNotice && (
             <div
@@ -687,8 +615,8 @@ export const ProjectHub: React.FC = () => {
                 {([
                     { id: 'videos' as const, label: 'Vídeos' },
                     { id: 'ideas' as const, label: 'Ideias' },
-                    { id: 'library' as const, label: 'Biblioteca' },
-                    { id: 'settings' as const, label: 'Configurações' },
+                    { id: 'library' as const, label: copy.references },
+                    { id: 'settings' as const, label: copy.settings },
                 ]).map((tab) => (
                     <button
                         key={tab.id}
@@ -760,26 +688,13 @@ export const ProjectHub: React.FC = () => {
                         : `Mostrando ${filteredVideos.length} de ${project.videos.length} vídeos`}
                 </p>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {/* Create New Video Card */}
-                    <button type="button"
-                        onClick={handleOpenVideoModal}
-                        className="border border-dashed border-slate-800 rounded-xl flex flex-col items-center justify-center p-6 text-slate-400 hover:text-orange-400 hover:border-orange-500/30 hover:bg-slate-900/30 transition-all group h-full min-h-[250px]"
-                    >
-                        <div className="w-12 h-12 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-                            <Plus aria-hidden="true" className="w-6 h-6" />
-                        </div>
-                        <span className="font-medium text-sm">Criar novo vídeo</span>
-                        <span className="text-sm text-slate-500 mt-1">Adicionar a {project.title}</span>
-                    </button>
-
+                <div className="ds-project-grid">
                     {/* List Videos */}
                     {filteredVideos.map((video) => {
                         const status = statusConfig[video.status] ?? statusConfig[ProjectStatus.DRAFT];
-                        const hasThumbnail = video.visualScenes && video.visualScenes.length > 0;
                         // Vídeos da automação guardam marcadores ("__runner_image__") no lugar das imagens
                         // que não cabem na nuvem — não são URLs. Usa a primeira cena com imagem real.
-                        const thumbnail = hasThumbnail ? (video.visualScenes!.find(sc => isUsableImageUrl(sc.imageUrl))?.imageUrl ?? null) : null;
+                        const thumbnail = isUsableImageUrl(video.thumbnailUrl) ? video.thumbnailUrl : video.visualScenes?.find(sc => isUsableImageUrl(sc.imageUrl))?.imageUrl;
                         const isShort = video.format && video.format.includes('9:16');
                         const hasScript = !!video.script;
                         const hasVoice = !!video.audioUrl;
@@ -797,7 +712,7 @@ export const ProjectHub: React.FC = () => {
                             : 'Próximo passo: abrir no editor para continuar.';
 
                         return (
-                            <div key={video.id} className="group relative bg-[#0F1629] border border-slate-800 rounded-xl overflow-hidden hover:border-orange-500/40 hover:shadow-xl transition-all duration-300 flex flex-col">
+                            <div key={video.id} className="group relative bg-surface border border-slate-800 rounded-xl overflow-hidden hover:border-orange-500/40 hover:shadow-xl transition-all duration-300 flex flex-col">
                                 <Link to={`/project/${project.id}/video/${video.id}/editor`} className="block flex-1" aria-label={`Abrir vídeo: ${video.title}`}>
                                     <div className={`relative overflow-hidden bg-slate-950 ${isShort ? 'h-64 flex items-center justify-center' : 'h-40'}`}>
                                         {thumbnail ? (
@@ -821,24 +736,13 @@ export const ProjectHub: React.FC = () => {
                                     <div className="p-4 pb-3">
                                         <h3 className="font-bold text-white text-lg leading-tight group-hover:text-orange-400 transition-colors line-clamp-2 pr-10">{video.title}</h3>
                                         <div className="flex flex-wrap items-center gap-3 text-sm text-slate-400 mt-2 mb-4">
-                                            <span className="bg-slate-900 px-2 py-0.5 rounded border border-slate-800">{video.targetDuration.split(' ')[0]}</span>
-                                            <span className="bg-slate-900 px-2 py-0.5 rounded border border-slate-800">{video.format ? video.format.split(' ')[0] : '16:9'}</span>
+                                            {video.targetDuration && <span>{video.targetDuration.match(/\((.*?)\)/)?.[1] || video.targetDuration}</span>}
+                                            <span>{video.format?.match(/\d+:\d+/)?.[0] || '16:9'}</span>
                                             <span>Editado em {formatDate(video.updatedAt)}</span>
                                         </div>
-                                        <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-800 pt-3 text-sm">
-                                            <li className={`flex items-center gap-1.5 ${hasScript ? 'text-orange-300' : 'text-slate-400'}`}>
-                                                <FileText aria-hidden="true" className="w-4 h-4" />
-                                                <span>Roteiro: {hasScript ? 'pronto' : 'pendente'}</span>
-                                            </li>
-                                            <li className={`flex items-center gap-1.5 ${hasVoice ? 'text-orange-300' : 'text-slate-400'}`}>
-                                                <Mic aria-hidden="true" className="w-4 h-4" />
-                                                <span>Voz: {hasVoice ? 'pronta' : 'pendente'}</span>
-                                            </li>
-                                            <li className={`flex items-center gap-1.5 ${hasVisuals ? 'text-orange-300' : 'text-slate-400'}`}>
-                                                <ImageIcon aria-hidden="true" className="w-4 h-4" />
-                                                <span>Visuais: {hasVisuals ? 'prontos' : 'pendentes'}</span>
-                                            </li>
-                                        </ul>
+                                    {![ProjectStatus.PUBLISHED, ProjectStatus.SCHEDULED].includes(video.status) &&
+                                      <progress className="h-1.5 w-full accent-orange-500" max={3} aria-label={nextStep}
+                                        value={Number(hasScript)+Number(hasVoice)+Number(hasVisuals)} />}
                                     </div>
                                 </Link>
                                 {/* Excluir fora do Link, alvo de toque e nome acessível */}
@@ -900,7 +804,11 @@ export const ProjectHub: React.FC = () => {
         {/* TAB CONTENT: IDEAS */}
         {activeTab === 'ideas' && (
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-300">
-                {/* AI BRAINSTORMING SECTION */}
+                <div className="ds-tabs">
+                  {(['new','used','dismissed'] as const).map(t => <button key={t} aria-pressed={ideaView===t}
+                    onClick={() => setIdeaView(t)}>{copy.ideas[t]}</button>)}
+                </div>
+                {ideaView === 'new' ? (
                 <div className="bg-gradient-to-r from-orange-950/30 to-amber-950/30 border border-orange-500/20 rounded-2xl p-6 relative overflow-hidden transition-all duration-300 hover:shadow-[0_0_40px_-10px_rgba(249,115,22,0.15)]">
                     <div className="absolute top-0 right-0 w-64 h-64 bg-orange-500/5 rounded-full blur-[80px] -translate-y-1/2 translate-x-1/2"></div>
                     
@@ -915,7 +823,7 @@ export const ProjectHub: React.FC = () => {
                         <button type="button" 
                             onClick={handleGenerateIdeas}
                             disabled={isGeneratingIdeas}
-                            className="w-full md:w-auto min-h-[44px] flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-lg shadow-orange-600/20 transition-all disabled:opacity-50 active:scale-95"
+                            className="w-full md:w-auto min-h-[44px] flex items-center justify-center gap-2 bg-brand hover:bg-orange-400 text-brand-foreground px-4 py-2 rounded-xl text-sm font-bold shadow-lg shadow-orange-600/20 transition-all disabled:opacity-50 active:scale-95"
                         >
                             {isGeneratingIdeas ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                             {isGeneratingIdeas ? 'Gerando ideias...' : availableIdeas.length > 0 ? 'Gerar mais ideias' : 'Gerar ideias'}
@@ -960,22 +868,9 @@ export const ProjectHub: React.FC = () => {
                     )}
                 </div>
 
-                {/* CONTROL BOX - HISTORY */}
-                <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-6">
-                    <div className="flex items-center gap-3 mb-6">
-                        <div className="p-2 bg-slate-800 rounded-lg">
-                            <History className="w-5 h-5 text-slate-400" />
-                        </div>
-                        <div>
-                            <h3 className="text-lg font-bold text-white">Histórico e exclusões</h3>
-                            <p className="text-sm text-slate-300">
-                                Estes temas estão marcados como “usados” ou “descartados” e serão <span className="text-red-300">excluídos</span> das próximas sugestões da IA.
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Combine usedIdeas from object array AND legacy array for complete view */}
-                    {usedIdeas.length === 0 && dismissedIdeas.length === 0 && (!project.usedIdeas || project.usedIdeas.length === 0) ? (
+                ) : (
+                <div className="ds-panel">
+                  {history.length === 0 && !legacy.length ? (
                         <div className="text-center py-10 text-slate-500 text-sm italic border-2 border-dashed border-slate-800 rounded-xl">
                             Ainda não há histórico de ideias.
                         </div>
@@ -991,7 +886,7 @@ export const ProjectHub: React.FC = () => {
                                 </thead>
                                 <tbody className="divide-y divide-slate-800 bg-slate-900/50">
                                     {/* New Object History */}
-                                    {[...usedIdeas, ...dismissedIdeas].map((idea) => (
+                                    {history.map((idea) => (
                                         <tr key={idea.id} className="hover:bg-slate-800/50 transition-colors">
                                             <td className="px-4 sm:px-6 py-3 font-medium text-slate-300">
                                                 {idea.topic}
@@ -1023,7 +918,7 @@ export const ProjectHub: React.FC = () => {
                                     ))}
 
                                     {/* Legacy Strings History */}
-                                    {project.usedIdeas?.filter(legacyIdea => !project.ideas?.some(i => i.topic === legacyIdea)).map((idea, idx) => (
+                                    {legacy.map((idea, idx) => (
                                         <tr key={`legacy-${idx}`} className="hover:bg-slate-800/50 transition-colors">
                                             <td className="px-4 sm:px-6 py-3 font-medium text-slate-300">{idea}</td>
                                             <td className="px-4 sm:px-6 py-3">
@@ -1047,18 +942,18 @@ export const ProjectHub: React.FC = () => {
                             </table>
                         </div>
                     )}
-                </div>
+                </div>)}
             </div>
         )}
 
         {/* TAB CONTENT: LIBRARY (NEW) */}
         {activeTab === 'library' && (
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-                <div className="flex justify-between items-start">
+                <div className="flex flex-wrap justify-between items-start gap-3">
                     <div>
                         <h2 className="text-xl font-bold text-white flex items-center gap-2">
                             <BookOpen className="w-6 h-6 text-orange-400" />
-                            Biblioteca e base de conhecimento
+                            {copy.references}
                         </h2>
                         <p className="text-sm text-slate-300 mt-1 max-w-2xl">
                             Adicione materiais de referência, diretrizes de identidade visual e análises de canais concorrentes.
@@ -1067,45 +962,12 @@ export const ProjectHub: React.FC = () => {
                     </div>
                     <button type="button" 
                         onClick={() => setIsLibraryModalOpen(true)}
-                        className="min-h-[44px] bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-lg shadow-orange-600/20 transition-all flex items-center gap-2 flex-shrink-0"
+                        className="min-h-[44px] bg-brand hover:bg-orange-400 text-brand-foreground px-4 py-2 rounded-xl text-sm font-bold shadow-lg shadow-orange-600/20 transition-all flex items-center gap-2 flex-shrink-0"
                     >
                         <Plus aria-hidden="true" className="w-4 h-4" /> Adicionar item
                     </button>
                 </div>
 
-                {/* Quick-add suggestions */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <button type="button" 
-                        onClick={() => { setNewItemType('youtube_channel'); setNewItemTitle(''); setNewItemContent(''); setIsLibraryModalOpen(true); }}
-                        className="flex items-center gap-3 p-3 bg-red-500/5 border border-red-500/20 rounded-xl hover:bg-red-500/10 transition-colors text-left group"
-                    >
-                        <div className="p-2 rounded-lg bg-red-500/10"><Youtube className="w-4 h-4 text-red-400" /></div>
-                        <div>
-                            <p className="text-sm font-bold text-slate-200 group-hover:text-white">Inspiração de Canal</p>
-                            <p className="text-sm text-slate-400">Analise o estilo de outros canais para se inspirar</p>
-                        </div>
-                    </button>
-                    <button type="button" 
-                        onClick={() => { setNewItemType('reference'); setNewItemTitle('Identidade Visual'); setNewItemContent(''); setIsLibraryModalOpen(true); }}
-                        className="flex items-center gap-3 p-3 bg-purple-500/5 border border-purple-500/20 rounded-xl hover:bg-purple-500/10 transition-colors text-left group"
-                    >
-                        <div className="p-2 rounded-lg bg-purple-500/10"><Sparkles className="w-4 h-4 text-purple-400" /></div>
-                        <div>
-                            <p className="text-sm font-bold text-slate-200 group-hover:text-white">Identidade Visual</p>
-                            <p className="text-sm text-slate-400">Cores, fontes e estilo do canal para thumbnails</p>
-                        </div>
-                    </button>
-                    <button type="button" 
-                        onClick={() => { setNewItemType('text'); setNewItemTitle(''); setNewItemContent(''); setIsLibraryModalOpen(true); }}
-                        className="flex items-center gap-3 p-3 bg-blue-500/5 border border-blue-500/20 rounded-xl hover:bg-blue-500/10 transition-colors text-left group"
-                    >
-                        <div className="p-2 rounded-lg bg-blue-500/10"><FileText className="w-4 h-4 text-blue-400" /></div>
-                        <div>
-                            <p className="text-sm font-bold text-slate-200 group-hover:text-white">Nota de Pesquisa</p>
-                            <p className="text-sm text-slate-400">Adicione contexto para o brainstorming de ideias</p>
-                        </div>
-                    </button>
-                </div>
 
                 {!project.library || project.library.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-20 border border-dashed border-slate-800 rounded-xl bg-slate-900/20 text-slate-500">
@@ -1174,30 +1036,17 @@ export const ProjectHub: React.FC = () => {
 
         {/* TAB CONTENT: SETTINGS */}
         {activeTab === 'settings' && (
-            <div className="max-w-3xl animate-in fade-in slide-in-from-right-4 duration-300 space-y-8">
-                <nav aria-label="Seções das configurações" className="flex flex-wrap gap-2">
-                    {([
-                        { id: 'hub-settings-canal', label: 'Canal do YouTube' },
-                        { id: 'hub-settings-cadencia', label: 'Cadência de postagem' },
-                        { id: 'hub-settings-configuracao', label: 'Configuração do canal' },
-                        { id: 'hub-settings-perigo', label: 'Zona de perigo' },
-                    ]).map((section) => (
-                        <button
-                            key={section.id}
-                            type="button"
-                            onClick={() => scrollToSettingsSection(section.id)}
-                            className="min-h-[44px] px-4 rounded-full border border-slate-700 bg-slate-900/60 text-sm font-medium text-slate-200 hover:border-orange-500/50 hover:text-orange-300 transition-colors"
-                        >
-                            {section.label}
-                        </button>
-                    ))}
-                </nav>
-
-                {/* Account Integration */}
+            <div className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)]">
+              <nav aria-label={strings.projects.adjust} className="ds-section-menu">
+                {Object.entries(copy.sections).map(([key, label]) => <button type="button" key={key}
+                  aria-pressed={section === key} onClick={() => setSearchParams({tab:'settings',section:key})}>{label}</button>)}
+              </nav>
+              <div className="min-w-0 space-y-5">
+                {section === 'channel' && (
                 <div id="hub-settings-canal" className="scroll-mt-24 space-y-6 bg-slate-900/40 p-6 rounded-2xl border border-slate-800">
                     <h2 className="text-lg font-bold text-white mb-2 flex items-center gap-2">
                         <User className="w-5 h-5 text-orange-400" />
-                        Conta e canal
+                        Canal do projeto
                     </h2>
                     
                     <div className="p-4 rounded-xl border border-slate-800 bg-slate-950/50 flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -1227,13 +1076,18 @@ export const ProjectHub: React.FC = () => {
                         
                         <div>
                             {project.youtubeChannelData ? (
-                                <button type="button" 
+                              <div className="flex flex-wrap gap-2">
+                                <button type="button" className="ds-button" onClick={handleConnectChannel} disabled={!user || isAuthLoading}>
+                                  {strings.projects.changeChannel}
+                                </button>
+                                <button type="button"
                                     onClick={() => setIsDisconnectConfirmOpen(true)}
                                     className="min-h-[44px] flex items-center gap-2 px-4 py-2 bg-red-500/10 text-red-300 hover:bg-red-500/20 rounded-lg text-sm font-medium transition-colors border border-red-500/20 w-full justify-center md:w-auto"
                                 >
                                     <LogOut className="w-4 h-4" />
                                     Desconectar
                                 </button>
+                              </div>
                             ) : (
                                 <button type="button" 
                                     onClick={handleConnectChannel}
@@ -1248,7 +1102,8 @@ export const ProjectHub: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Posting Schedule */}
+                )}
+                {section === 'schedule' && (
                 <div id="hub-settings-cadencia" className="scroll-mt-24 space-y-6 bg-slate-900/40 p-6 rounded-2xl border border-slate-800">
                     <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
                         <BarChart3 aria-hidden="true" className="w-5 h-5 text-orange-400" />
@@ -1351,13 +1206,8 @@ export const ProjectHub: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Execução forçada: ID do projeto para o workflow do GitHub Actions */}
-                <ForceRunPanel projectId={project.id} />
-
-                {/* General Settings */}
-                <div id="hub-settings-configuracao" className="scroll-mt-24 space-y-6 bg-slate-900/40 p-6 rounded-2xl border border-slate-800">
-                    <h2 className="text-lg font-bold text-white mb-4">Configuração do canal</h2>
-                    
+                )}
+                {section === 'general' && <section className="ds-panel">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label htmlFor="hub-settings-titulo" className="block text-sm font-medium text-slate-300 mb-1.5">Título do projeto</label>
@@ -1380,13 +1230,7 @@ export const ProjectHub: React.FC = () => {
                                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:ring-2 focus:ring-orange-500 outline-none" 
                             />
                         </div>
-                    </div>
-
-                    {/* CONSISTENCY SETTINGS */}
-                     <div className="pt-4 border-t border-slate-800">
-                        <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Padrões de consistência</p>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div>
+                    </div>                            <div>
                                 <label htmlFor="hub-settings-idioma" className="flex items-center gap-2 text-sm font-medium text-slate-300 mb-1.5">
                                     <Globe className="w-3.5 h-3.5" /> Idioma do projeto
                                 </label>
@@ -1396,11 +1240,18 @@ export const ProjectHub: React.FC = () => {
                                     onChange={(e) => setEditLanguage(e.target.value)}
                                     className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white focus:ring-2 focus:ring-orange-500 outline-none appearance-none"
                                 >
-                                    {LANGUAGE_OPTIONS.map(lang => (
-                                        <option key={lang} value={lang}>{lang}</option>
+                                    {Object.entries(strings.options.languages).map(([lang, label]) => (
+                                        <option key={lang} value={lang}>{label}</option>
                                     ))}
                                 </select>
                             </div>
+                  <label className="block space-y-2 text-sm">{copy.description}
+                    <textarea rows={4} className="ds-field block w-full" value={editDescription}
+                      onChange={e => setEditDescription(e.target.value)} />
+                  </label>
+                  <p className="text-sm text-muted-foreground">{copy.created} {formatDate(project.createdAt)}</p>
+                </section>}
+                {section === 'content' && <section className="ds-panel">
                             <div>
                                 <label htmlFor="hub-settings-duracao" className="flex items-center gap-2 text-sm font-medium text-slate-300 mb-1.5">
                                     <Timer className="w-3.5 h-3.5" /> Duração padrão do vídeo
@@ -1411,10 +1262,7 @@ export const ProjectHub: React.FC = () => {
                                     onChange={(e) => setEditDuration(e.target.value as VideoDuration)}
                                     className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white focus:ring-2 focus:ring-orange-500 outline-none appearance-none"
                                 >
-                                    <option>Short (&lt; 3 min)</option>
-                                    <option>Standard (5-8 min)</option>
-                                    <option>Long (10-15 min)</option>
-                                    <option>Deep Dive (20+ min)</option>
+                                    {Object.entries(strings.options.durations).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                                 </select>
                             </div>
                             <div>
@@ -1427,14 +1275,14 @@ export const ProjectHub: React.FC = () => {
                                     onChange={(e) => setEditFormat(e.target.value as VideoFormat)}
                                     className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white focus:ring-2 focus:ring-orange-500 outline-none appearance-none"
                                 >
-                                    {FORMAT_OPTIONS.map(fmt => (
-                                        <option key={fmt} value={fmt}>{fmt}</option>
+                                    {Object.entries(strings.options.formats).map(([fmt, label]) => (
+                                        <option key={fmt} value={fmt}>{label}</option>
                                     ))}
                                 </select>
                                 {editFormat?.includes('9:16') && (
                                     <div className="mt-2 flex items-center gap-2 px-3 py-2 bg-red-500/10 border border-red-500/30 rounded-lg">
-                                        <span className="text-red-400 text-xs font-bold">▶ YOUTUBE SHORTS MODE</span>
-                                        <span className="text-slate-400 text-xs">Duration auto-set to &lt;60s · #Shorts added automatically · Vertical 9:16</span>
+                                        <span className="text-red-400 text-xs font-bold">▶ YouTube Shorts</span>
+                                        <span className="text-slate-400 text-xs">Duração automática de até 60 s · #Shorts incluído automatically · Vertical 9:16</span>
                                     </div>
                                 )}
                             </div>
@@ -1448,11 +1296,13 @@ export const ProjectHub: React.FC = () => {
                                     onChange={(e) => setEditTone(e.target.value)}
                                     className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white focus:ring-2 focus:ring-orange-500 outline-none appearance-none"
                                 >
-                                    {TONE_OPTIONS.map(tone => (
-                                        <option key={tone} value={tone}>{tone}</option>
+                                    {Object.entries(strings.options.tones).map(([tone, label]) => (
+                                        <option key={tone} value={tone}>{label}</option>
                                     ))}
                                 </select>
                             </div>
+                </section>}
+                {section === 'audio' && <section className="ds-panel">
                             <div>
                                 <label htmlFor="hub-settings-voz" className="flex items-center gap-2 text-sm font-medium text-slate-300 mb-1.5">
                                     <Mic className="w-3.5 h-3.5" /> Voz padrão do narrador
@@ -1478,36 +1328,132 @@ export const ProjectHub: React.FC = () => {
                                         {isPreviewingVoice ? <Loader2 className="w-4 h-4 animate-spin" /> : <Volume2 className="w-4 h-4" />}
                                     </button>
                                 </div>
-                            </div>
-                            
-                            {/* Visual Source Mix */}
+                            </div>                            {/* Narration speed — aplica-se a novos vídeos (automáticos e manuais) */}
                             <div className="col-span-1 md:col-span-2 pt-4 border-t border-slate-800/50">
-                               <div className="flex justify-between items-center mb-4">
-                                   <label className="flex items-center gap-2 text-sm font-medium text-slate-400">
-                                       <Sparkles className="w-3.5 h-3.5 text-orange-400" /> Mistura de fontes visuais (IA x banco de imagens)
-                                   </label>
-                                   <div className="flex gap-4 text-xs font-bold uppercase tracking-widest">
-                                       <span className="text-orange-400">Gemini: {editGeminiPercent}%</span>
-                                       <span className="text-blue-400">Pexels: {editPexelsPercent}%</span>
-                                   </div>
-                               </div>
-                               <div className="space-y-6">
-                                   <div className="relative h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800 flex">
-                                       <div 
-                                           className="h-full bg-gradient-to-r from-orange-600 to-orange-400 transition-all duration-500" 
-                                           style={{ width: `${editGeminiPercent}%` }}
-                                       ></div>
-                                       <div 
-                                           className="h-full bg-gradient-to-r from-blue-600 to-blue-400 transition-all duration-500" 
-                                           style={{ width: `${editPexelsPercent}%` }}
-                                       ></div>
-                                   </div>
-                                   <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                                       <div className="space-y-3">
-                                           <div className="flex justify-between text-xs">
-                                               <label htmlFor="hub-settings-gemini-percent" className="text-slate-300">Imagens de IA (Gemini)</label>
-                                               <span className="text-white font-mono">{editGeminiPercent}%</span>
-                                           </div>
+                                <div className="flex justify-between items-center mb-3">
+                                    <label className="flex items-center gap-2 text-sm font-medium text-slate-400">
+                                        <Zap className="w-3.5 h-3.5 text-orange-400" /> Velocidade da narração
+                                    </label>
+                                    <div className="flex items-center gap-2 bg-slate-950 px-2 py-1 rounded border border-slate-800">
+                                        <span className="w-12 text-center text-white text-xs">{editNarrationSpeed.toFixed(2)}</span>
+                                        <span className="text-xs text-slate-400">x</span>
+                                    </div>
+                                </div>
+                                <input
+                                    type="range" min={1} max={1.4} step={0.05}
+                                    aria-label="Velocidade da narração"
+                                    value={editNarrationSpeed}
+                                    onChange={(e) => setEditNarrationSpeed(Number(e.target.value))}
+                                    className="w-full accent-orange-500"
+                                />
+                                <p className="text-xs text-slate-400 italic mt-2">
+                                    1.00x = ritmo original. O padrão 1.15x deixa a voz mais dinâmica sem alterar o tom. As imagens acompanham automaticamente.
+                                </p>
+                            </div>                                <div className="space-y-2 pt-2 border-t border-slate-800/50">
+                                    <p id="hub-settings-estilo-audio" className="text-sm text-slate-300">Estilo do áudio (voz + trilha)</p>
+                                    <div role="group" aria-labelledby="hub-settings-estilo-audio" className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                                        {AUDIO_STYLES.map((style) => (
+                                            <button
+                                                key={style.id}
+                                                type="button"
+                                                aria-pressed={editAudioStyle === style.id}
+                                                onClick={() => setEditAudioStyle(style.id)}
+                                                className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all border ${
+                                                    editAudioStyle === style.id
+                                                        ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                                                        : 'bg-slate-900 border-slate-800 text-slate-500 hover:border-slate-700'
+                                                }`}
+                                            >
+                                                {style.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <p className="text-xs text-slate-400 leading-relaxed min-h-[28px]">
+                                        {AUDIO_STYLES.find((s) => s.id === editAudioStyle)?.description}
+                                    </p>
+                                </div>
+                </section>}
+                {section === 'agents' && <section className="ds-panel">
+                                <div className="flex justify-between items-center">
+                                    <label className="flex items-center gap-2 text-sm font-medium text-slate-400">
+                                        <Bot className="w-3.5 h-3.5 text-orange-400" /> Quem gera a mídia
+                                    </label>
+                                    <span className="text-xs text-slate-400">se o agente não entregar, cai no padrão sozinho</span>
+                                </div>
+
+                                {([
+                                    { stage: 'images' as const, label: 'Imagens', value: editImageProvider, set: setEditImageProvider, fallback: 'Padrão (Gemini + Pexels)' },
+                                    { stage: 'video' as const, label: 'Vídeo + thumbnail', value: editVideoProvider, set: setEditVideoProvider, fallback: 'Padrão (ffmpeg na nuvem)' },
+                                    { stage: 'audio' as const, label: 'Áudio', value: editAudioProvider, set: setEditAudioProvider, fallback: 'Padrão (Gemini TTS)' },
+                                ]).map((row) => (
+                                    <div key={row.stage} className="space-y-2">
+                                        <span id={`hub-settings-provedor-${row.stage}`} className="text-sm text-slate-300">{row.label}</span>
+                                        <div role="group" aria-labelledby={`hub-settings-provedor-${row.stage}`} className="grid grid-cols-3 gap-2">
+                                            {(['auto', 'opencode', 'hermes'] as GenerationProvider[]).map((provider) => (
+                                                <button
+                                                    key={provider}
+                                                    type="button"
+                                                    aria-pressed={row.value === provider}
+                                                    onClick={() => row.set(provider)}
+                                                    className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all border ${
+                                                        row.value === provider
+                                                            ? 'bg-orange-500/20 border-orange-500 text-orange-300 shadow-[0_0_10px_rgba(249,115,22,0.12)]'
+                                                            : 'bg-slate-900 border-slate-800 text-slate-500 hover:border-slate-700'
+                                                    }`}
+                                                >
+                                                    {provider === 'auto' ? row.fallback : GENERATION_PROVIDER_LABELS[provider]}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ))}
+
+                                <p className="text-xs text-slate-400 leading-relaxed">
+                                    Com <span className="text-slate-300">Vídeo + thumbnail</span> em OpenCode/Hermes, o agente gera as imagens, monta o vídeo e a capa; a descrição com SEO e a publicação continuam no Gemini/plataforma.
+                                    Precisa do worker rodando no seu PC. Sem agente online, o vídeo usa o padrão na hora — nada fica parado.
+                                </p>
+
+                                {/* Modelo do Hermes especifico deste projeto */}
+                                <div className="space-y-2 rounded-lg border border-slate-800/60 bg-slate-900/40 p-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <label htmlFor="hub-settings-hermes-modelo" className="text-sm text-slate-300">Modelo do Hermes neste projeto</label>
+                                        <span className="text-xs text-slate-500">
+                                            {hermesModelSources.length
+                                                ? hermesModelSources.reduce((n, s) => n + s.models.length, 0) + ' modelos disponíveis'
+                                                : 'lista ainda não publicada pelo worker'}
+                                        </span>
+                                    </div>
+                                    <select
+                                        id="hub-settings-hermes-modelo"
+                                        value={editHermesModel}
+                                        onChange={(e) => setEditHermesModel(e.target.value)}
+                                        className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-200 font-mono focus:outline-none focus:border-orange-500"
+                                    >
+                                        <option value="">Padrão do painel (Automação → Agentes → Hermes)</option>
+                                        {hermesModelSources.map((source, i) => (
+                                            <optgroup
+                                                key={source.provider}
+                                                label={source.provider.startsWith('custom:') ? 'local ' + (i + 1) : source.provider}
+                                            >
+                                                {source.models.map((model) => (
+                                                    <option key={source.provider + '|' + model} value={source.provider + '|' + model}>
+                                                        {model}
+                                                    </option>
+                                                ))}
+                                            </optgroup>
+                                        ))}
+                                    </select>
+                                    <p className="text-xs text-slate-400 leading-relaxed">
+                                        Só vale quando alguma etapa estiver em <span className="text-slate-300">Hermes</span>.
+                                        O worker chama o Hermes com <span className="font-mono">-m modelo --provider provedor</span>;
+                                        se ele falhar, cai para o próximo agente da prioridade.
+                                    </p>
+                                </div>
+                </section>}
+                {section === 'visuals' && <section className="ds-panel">
+                  <label htmlFor="hub-settings-gemini-percent" className="flex justify-between text-sm">
+                    <span>Gemini {editGeminiPercent}%</span><span>Pexels {editPexelsPercent}%</span>
+                  </label>
                                            <input
                                                id="hub-settings-gemini-percent"
                                                type="range"
@@ -1518,33 +1464,17 @@ export const ProjectHub: React.FC = () => {
                                                onChange={(e) => handleGeminiPercentChange(Number(e.target.value))}
                                                className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-orange-500"
                                            />
-                                           <p className="text-xs text-slate-400 leading-relaxed">
-                                               Imagens de IA de alta qualidade a partir das descrições do roteiro. Ideal para conceitos únicos ou abstratos.
-                                           </p>
-                                       </div>
-                                       <div className="space-y-3">
-                                           <div className="flex justify-between text-xs">
-                                               <label htmlFor="hub-settings-pexels-percent" className="text-slate-300">Vídeos de banco (Pexels)</label>
-                                               <span className="text-white font-mono">{editPexelsPercent}%</span>
-                                           </div>
-                                           <input
-                                               id="hub-settings-pexels-percent"
-                                               type="range"
-                                               min="0"
-                                               max="100"
-                                               step="5"
-                                               value={editPexelsPercent}
-                                               onChange={(e) => handlePexelsPercentChange(Number(e.target.value))}
-                                               className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-blue-500"
-                                           />
-                                           <p className="text-xs text-slate-400 leading-relaxed">
-                                               Filmagens reais de banco de imagens. Ideal para documentário, estilo de vida ou natureza.
-                                           </p>
-                                       </div>
-                                   </div>
-                               </div>
-                            </div>
-                        </div>
+                  <h2 className="font-semibold">{copy.rhythm}</h2>
+                  <div className="flex flex-wrap gap-2">
+                    {pacing.map(([min,max,duration,style],i) =>
+                      <button key={style} type="button" className="ds-button aria-pressed:border-brand aria-pressed:text-brand"
+                        aria-pressed={editStyle===style && editMinImages===min && editMaxImages===max && editMaxMediaDur===duration}
+                        onClick={() => {
+                          setEditMinImages(min); setEditMaxImages(max); setEditMaxMediaDur(duration); setEditStyle(style);
+                        }}>{copy.pace[i]}</button>)}
+                  </div>
+                  <details className="space-y-4">
+                    <summary className="cursor-pointer py-3 text-sm text-muted-foreground">{copy.detail}</summary>
                             {/* Visual Pacing & Style - Only show if Gemini is being used */}
                             {editGeminiPercent > 0 && (
                                 <div className="col-span-1 md:col-span-2 pt-4 border-t border-slate-800/50 animate-in fade-in slide-in-from-top-2 duration-300">
@@ -1666,156 +1596,10 @@ export const ProjectHub: React.FC = () => {
                                     Cada imagem ou clipe do Pexels é trocado depois desse tempo. Valores menores deixam o vídeo mais dinâmico, mas exigem mais mídia.
                                 </p>
                             </div>
-
-                            {/* Narration speed — aplica-se a novos vídeos (automáticos e manuais) */}
-                            <div className="col-span-1 md:col-span-2 pt-4 border-t border-slate-800/50">
-                                <div className="flex justify-between items-center mb-3">
-                                    <label className="flex items-center gap-2 text-sm font-medium text-slate-400">
-                                        <Zap className="w-3.5 h-3.5 text-orange-400" /> Velocidade da narração
-                                    </label>
-                                    <div className="flex items-center gap-2 bg-slate-950 px-2 py-1 rounded border border-slate-800">
-                                        <span className="w-12 text-center text-white text-xs">{editNarrationSpeed.toFixed(2)}</span>
-                                        <span className="text-xs text-slate-400">x</span>
-                                    </div>
-                                </div>
-                                <input
-                                    type="range" min={1} max={1.4} step={0.05}
-                                    aria-label="Velocidade da narração"
-                                    value={editNarrationSpeed}
-                                    onChange={(e) => setEditNarrationSpeed(Number(e.target.value))}
-                                    className="w-full accent-orange-500"
-                                />
-                                <p className="text-xs text-slate-400 italic mt-2">
-                                    1.00x = ritmo original. O padrão 1.15x deixa a voz mais dinâmica sem alterar o tom. As imagens acompanham automaticamente.
-                                </p>
-                            </div>
-
-                            {/* Geracao por IA (por etapa) + estilo do audio */}
-                            <div className="col-span-1 md:col-span-2 pt-4 border-t border-slate-800/50 space-y-5">
-                                <div className="flex justify-between items-center">
-                                    <label className="flex items-center gap-2 text-sm font-medium text-slate-400">
-                                        <Bot className="w-3.5 h-3.5 text-orange-400" /> Quem gera a mídia
-                                    </label>
-                                    <span className="text-xs text-slate-400">se o agente não entregar, cai no padrão sozinho</span>
-                                </div>
-
-                                {([
-                                    { stage: 'images' as const, label: 'Imagens', value: editImageProvider, set: setEditImageProvider, fallback: 'Padrão (Gemini + Pexels)' },
-                                    { stage: 'video' as const, label: 'Vídeo + thumbnail', value: editVideoProvider, set: setEditVideoProvider, fallback: 'Padrão (ffmpeg na nuvem)' },
-                                    { stage: 'audio' as const, label: 'Áudio', value: editAudioProvider, set: setEditAudioProvider, fallback: 'Padrão (Gemini TTS)' },
-                                ]).map((row) => (
-                                    <div key={row.stage} className="space-y-2">
-                                        <span id={`hub-settings-provedor-${row.stage}`} className="text-sm text-slate-300">{row.label}</span>
-                                        <div role="group" aria-labelledby={`hub-settings-provedor-${row.stage}`} className="grid grid-cols-3 gap-2">
-                                            {(['auto', 'opencode', 'hermes'] as GenerationProvider[]).map((provider) => (
-                                                <button
-                                                    key={provider}
-                                                    type="button"
-                                                    aria-pressed={row.value === provider}
-                                                    onClick={() => row.set(provider)}
-                                                    className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all border ${
-                                                        row.value === provider
-                                                            ? 'bg-orange-500/20 border-orange-500 text-orange-300 shadow-[0_0_10px_rgba(249,115,22,0.12)]'
-                                                            : 'bg-slate-900 border-slate-800 text-slate-500 hover:border-slate-700'
-                                                    }`}
-                                                >
-                                                    {provider === 'auto' ? row.fallback : GENERATION_PROVIDER_LABELS[provider]}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ))}
-
-                                <p className="text-xs text-slate-400 leading-relaxed">
-                                    Com <span className="text-slate-300">Vídeo + thumbnail</span> em OpenCode/Hermes, o agente gera as imagens, monta o vídeo e a capa; a descrição com SEO e a publicação continuam no Gemini/plataforma.
-                                    Precisa do worker rodando no seu PC. Sem agente online, o vídeo usa o padrão na hora — nada fica parado.
-                                </p>
-
-                                {/* Modelo do Hermes especifico deste projeto */}
-                                <div className="space-y-2 rounded-lg border border-slate-800/60 bg-slate-900/40 p-3">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <label htmlFor="hub-settings-hermes-modelo" className="text-sm text-slate-300">Modelo do Hermes neste projeto</label>
-                                        <span className="text-xs text-slate-500">
-                                            {hermesModelSources.length
-                                                ? hermesModelSources.reduce((n, s) => n + s.models.length, 0) + ' modelos disponíveis'
-                                                : 'lista ainda não publicada pelo worker'}
-                                        </span>
-                                    </div>
-                                    <select
-                                        id="hub-settings-hermes-modelo"
-                                        value={editHermesModel}
-                                        onChange={(e) => setEditHermesModel(e.target.value)}
-                                        className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-200 font-mono focus:outline-none focus:border-orange-500"
-                                    >
-                                        <option value="">Padrão do painel (Configurações → Hermes)</option>
-                                        {hermesModelSources.map((source, i) => (
-                                            <optgroup
-                                                key={source.provider}
-                                                label={source.provider.startsWith('custom:') ? 'local ' + (i + 1) : source.provider}
-                                            >
-                                                {source.models.map((model) => (
-                                                    <option key={source.provider + '|' + model} value={source.provider + '|' + model}>
-                                                        {model}
-                                                    </option>
-                                                ))}
-                                            </optgroup>
-                                        ))}
-                                    </select>
-                                    <p className="text-xs text-slate-400 leading-relaxed">
-                                        Só vale quando alguma etapa estiver em <span className="text-slate-300">Hermes</span>.
-                                        O worker chama o Hermes com <span className="font-mono">-m modelo --provider provedor</span>;
-                                        se ele falhar, cai para o próximo agente da prioridade.
-                                    </p>
-                                </div>
-
-                                <div className="space-y-2 pt-2 border-t border-slate-800/50">
-                                    <p id="hub-settings-estilo-audio" className="text-sm text-slate-300">Estilo do áudio (voz + trilha)</p>
-                                    <div role="group" aria-labelledby="hub-settings-estilo-audio" className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                                        {AUDIO_STYLES.map((style) => (
-                                            <button
-                                                key={style.id}
-                                                type="button"
-                                                aria-pressed={editAudioStyle === style.id}
-                                                onClick={() => setEditAudioStyle(style.id)}
-                                                className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all border ${
-                                                    editAudioStyle === style.id
-                                                        ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
-                                                        : 'bg-slate-900 border-slate-800 text-slate-500 hover:border-slate-700'
-                                                }`}
-                                            >
-                                                {style.label}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <p className="text-xs text-slate-400 leading-relaxed min-h-[28px]">
-                                        {AUDIO_STYLES.find((s) => s.id === editAudioStyle)?.description}
-                                    </p>
-                                </div>
-                            </div>
-
-                            <p className="text-sm text-slate-400 mt-4">Estas configurações valem para todos os novos vídeos criados neste projeto.</p>
-                        </div>
-
-                        <div className="pt-2">
-                            <div className="flex items-center gap-3">
-                                <button type="button" 
-                                    onClick={handleSaveSettings}
-                                    disabled={isSaving || !hasUnsavedChanges}
-                                    className="min-h-[44px] flex items-center gap-2 bg-orange-600 hover:bg-orange-500 text-white px-6 py-2.5 rounded-lg font-bold shadow-lg shadow-orange-600/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed w-full justify-center md:w-auto active:scale-95"
-                                >
-                                    <Save className="w-4 h-4" />
-                                    {isSaving ? 'Aplicando alterações...' : 'Salvar alterações'}
-                                </button>
-                                {hasUnsavedChanges && !isSaving && (
-                                    <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-400 bg-amber-400/10 border border-amber-400/20 px-3 py-2 rounded-lg animate-pulse">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
-                                        Alterações não salvas
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Danger Zone */}
+                  </details>
+                </section>}
+                {section === 'advanced' && <>
+                  <ForceRunPanel projectId={project.id} />
                         <div id="hub-settings-perigo" className="scroll-mt-24 space-y-6 bg-red-900/10 p-6 rounded-2xl border border-red-500/20">
                             <h2 className="text-lg font-bold text-red-400 mb-4 flex items-center gap-2">
                                 <AlertOctagon className="w-5 h-5" />
@@ -1836,15 +1620,15 @@ export const ProjectHub: React.FC = () => {
                                 </button>
                             </div>
                         </div>
-                    </div>
-                </div>
+                </>}
+              </div>
+            </div>
             )}
 
         {/* Barra fixa de salvar das Configurações (mesmo handler do botão da seção) */}
         {activeTab === 'settings' && (hasUnsavedChanges || isSaving) && (
             <>
-                <div aria-hidden="true" className="h-24" />
-                <div className="fixed bottom-4 inset-x-4 z-40 mx-auto max-w-3xl flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-slate-900/95 backdrop-blur px-4 py-3 shadow-2xl">
+            <div className="sticky bottom-2 z-20 mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-xl border bg-surface-raised p-4">
                     <span role="status" className="flex items-center gap-2 text-sm font-semibold text-amber-200">
                         <span aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
                         {isSaving ? 'Aplicando alterações...' : 'Você tem alterações não salvas'}
@@ -1853,7 +1637,7 @@ export const ProjectHub: React.FC = () => {
                         type="button"
                         onClick={handleSaveSettings}
                         disabled={isSaving || !hasUnsavedChanges}
-                        className="min-h-[44px] flex items-center gap-2 bg-orange-600 hover:bg-orange-500 text-white px-5 py-2.5 rounded-xl font-bold shadow-lg shadow-orange-600/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                        className="min-h-[44px] flex items-center gap-2 bg-brand hover:bg-orange-400 text-brand-foreground px-5 py-2.5 rounded-xl font-bold shadow-lg shadow-orange-600/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
                     >
                         <Save aria-hidden="true" className="w-4 h-4" />
                         {isSaving ? 'Aplicando...' : 'Salvar alterações'}
@@ -1866,7 +1650,7 @@ export const ProjectHub: React.FC = () => {
         {isVideoModalOpen && createPortal(
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
                 <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsVideoModalOpen(false)}></div>
-                <div role="dialog" aria-modal="true" aria-labelledby="hub-video-modal-title" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh] outline-none">
+                <div role="dialog" aria-modal="true" aria-labelledby="hub-video-modal-title" data-hub-dialog="true" tabIndex={-1} className="relative bg-surface-raised border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh] outline-none">
                     <div className="bg-slate-900/50 p-6 border-b border-slate-800 flex justify-between items-center">
                         <h2 id="hub-video-modal-title" className="text-xl font-bold text-white">Criar novo vídeo</h2>
                         <button type="button" aria-label="Fechar" onClick={() => setIsVideoModalOpen(false)} className="min-h-[44px] min-w-[44px] flex items-center justify-center -mr-2 text-slate-400 hover:text-white transition-colors rounded-lg"><X aria-hidden="true" className="w-6 h-6" /></button>
@@ -1876,15 +1660,12 @@ export const ProjectHub: React.FC = () => {
                             <label htmlFor="hub-new-video-topic" className="text-sm font-semibold text-slate-200 ml-1">Tema do vídeo</label>
                             <input id="hub-new-video-topic" data-autofocus="true" type="text" value={newVideoTopic} onChange={e => setNewVideoTopic(e.target.value)} className="w-full min-h-[44px] bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white placeholder:text-slate-500 focus:ring-2 focus:ring-orange-500 outline-none" placeholder="Ex.: O mistério do Passo Dyatlov" autoFocus />
                         </div>
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div className="space-y-2">
                                 <label htmlFor="hub-new-video-duration" className="text-sm font-semibold text-slate-200 ml-1">Duração</label>
                                 <div className="relative">
                                     <select id="hub-new-video-duration" value={newVideoDuration} onChange={(e) => setNewVideoDuration(e.target.value as VideoDuration)} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:ring-2 focus:ring-orange-500 outline-none appearance-none cursor-pointer">
-                                        <option>Short (&lt; 3 min)</option>
-                                        <option>Standard (5-8 min)</option>
-                                        <option>Long (10-15 min)</option>
-                                        <option>Deep Dive (20+ min)</option>
+                                        {Object.entries(strings.options.durations).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                                     </select>
                                     <Clock className="w-4 h-4 text-slate-500 absolute right-4 top-3.5 pointer-events-none" />
                                 </div>
@@ -1893,7 +1674,7 @@ export const ProjectHub: React.FC = () => {
                                 <label htmlFor="hub-new-video-format" className="text-sm font-semibold text-slate-200 ml-1">Formato</label>
                                 <div className="relative">
                                     <select id="hub-new-video-format" value={newVideoFormat} onChange={(e) => setNewVideoFormat(e.target.value as VideoFormat)} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:ring-2 focus:ring-orange-500 outline-none appearance-none cursor-pointer">
-                                        {FORMAT_OPTIONS.map(f => <option key={f} value={f}>{f}</option>)}
+                                        {Object.entries(strings.options.formats).map(([f, label]) => <option key={f} value={f}>{label}</option>)}
                                     </select>
                                     <MonitorPlay className="w-4 h-4 text-slate-500 absolute right-4 top-3.5 pointer-events-none" />
                                 </div>
@@ -1923,7 +1704,7 @@ export const ProjectHub: React.FC = () => {
         {isLibraryModalOpen && createPortal(
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
                 <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsLibraryModalOpen(false)}></div>
-                <div role="dialog" aria-modal="true" aria-labelledby="hub-library-modal-title" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh] outline-none">
+                <div role="dialog" aria-modal="true" aria-labelledby="hub-library-modal-title" data-hub-dialog="true" tabIndex={-1} className="relative bg-surface-raised border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh] outline-none">
                     <div className="bg-slate-900/50 p-6 border-b border-slate-800 flex justify-between items-center">
                         <h2 id="hub-library-modal-title" className="text-xl font-bold text-white">Adicionar item à biblioteca</h2>
                         <button type="button" aria-label="Fechar" onClick={() => setIsLibraryModalOpen(false)} className="min-h-[44px] min-w-[44px] flex items-center justify-center -mr-2 text-slate-400 hover:text-white transition-colors rounded-lg"><X aria-hidden="true" className="w-6 h-6" /></button>
@@ -2047,7 +1828,7 @@ export const ProjectHub: React.FC = () => {
         {videoToDelete && createPortal(
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
                 <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setVideoToDelete(null)}></div>
-                <div role="alertdialog" aria-modal="true" aria-labelledby="hub-delete-video-title" aria-describedby="hub-delete-video-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
+                <div role="alertdialog" aria-modal="true" aria-labelledby="hub-delete-video-title" aria-describedby="hub-delete-video-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-surface-raised border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
                     <div className="p-6 text-center">
                         <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-500/20">
                             <Trash2 aria-hidden="true" className="w-8 h-8 text-red-500" />
@@ -2080,7 +1861,7 @@ export const ProjectHub: React.FC = () => {
         {isDeletingProject && createPortal(
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
                 <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsDeletingProject(false)}></div>
-                <div role="alertdialog" aria-modal="true" aria-labelledby="hub-delete-project-title" aria-describedby="hub-delete-project-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
+                <div role="alertdialog" aria-modal="true" aria-labelledby="hub-delete-project-title" aria-describedby="hub-delete-project-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-surface-raised border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
                     <div className="p-6 text-center">
                         <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-500/20">
                             <AlertOctagon aria-hidden="true" className="w-8 h-8 text-red-500" />
@@ -2113,7 +1894,7 @@ export const ProjectHub: React.FC = () => {
         {libraryItemToDelete && createPortal(
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
                 <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setLibraryItemToDelete(null)}></div>
-                <div role="alertdialog" aria-modal="true" aria-labelledby="hub-delete-library-title" aria-describedby="hub-delete-library-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-orange-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
+                <div role="alertdialog" aria-modal="true" aria-labelledby="hub-delete-library-title" aria-describedby="hub-delete-library-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-surface-raised border border-orange-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
                     <div className="p-6 text-center">
                         <div className="w-16 h-16 bg-orange-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-orange-500/20">
                             <BookOpen className="w-8 h-8 text-orange-500" />
@@ -2131,7 +1912,7 @@ export const ProjectHub: React.FC = () => {
                             </button>
                             <button type="button" 
                                 onClick={confirmDeleteLibraryItem} 
-                                className="flex-1 min-h-[44px] bg-orange-600 hover:bg-orange-500 text-white px-6 py-3 rounded-xl font-bold shadow-lg transition-all active:scale-95"
+                                className="flex-1 min-h-[44px] bg-brand hover:bg-orange-400 text-brand-foreground px-6 py-3 rounded-xl font-bold shadow-lg transition-all active:scale-95"
                             >
                                 Remover
                             </button>
@@ -2145,7 +1926,7 @@ export const ProjectHub: React.FC = () => {
         {isDisconnectConfirmOpen && createPortal(
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
                 <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsDisconnectConfirmOpen(false)}></div>
-                <div role="alertdialog" aria-modal="true" aria-labelledby="hub-disconnect-title" aria-describedby="hub-disconnect-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
+                <div role="alertdialog" aria-modal="true" aria-labelledby="hub-disconnect-title" aria-describedby="hub-disconnect-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-surface-raised border border-red-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
                     <div className="p-6 text-center">
                         <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-500/20">
                             <LogOut aria-hidden="true" className="w-8 h-8 text-red-500" />
@@ -2169,7 +1950,7 @@ export const ProjectHub: React.FC = () => {
         {legacyIdeaToRemove && createPortal(
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
                 <div aria-hidden="true" className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={() => setLegacyIdeaToRemove(null)}></div>
-                <div role="alertdialog" aria-modal="true" aria-labelledby="hub-legacy-remove-title" aria-describedby="hub-legacy-remove-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-[#0B1121] border border-orange-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
+                <div role="alertdialog" aria-modal="true" aria-labelledby="hub-legacy-remove-title" aria-describedby="hub-legacy-remove-desc" data-hub-dialog="true" tabIndex={-1} className="relative bg-surface-raised border border-orange-500/20 rounded-2xl w-full max-w-md shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in zoom-in duration-200 outline-none">
                     <div className="p-6 text-center">
                         <div className="w-16 h-16 bg-orange-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-orange-500/20">
                             <History aria-hidden="true" className="w-8 h-8 text-orange-500" />
@@ -2180,7 +1961,7 @@ export const ProjectHub: React.FC = () => {
                         </p>
                         <div className="flex gap-3">
                             <button type="button" onClick={() => setLegacyIdeaToRemove(null)} className="flex-1 min-h-[44px] px-4 py-3 rounded-xl border border-slate-700 text-slate-200 hover:bg-slate-800 transition-colors font-medium">Cancelar</button>
-                            <button type="button" onClick={confirmRemoveLegacyHistory} className="flex-1 min-h-[44px] bg-orange-600 hover:bg-orange-500 text-white px-6 py-3 rounded-xl font-bold shadow-lg transition-all active:scale-95">Remover</button>
+                            <button type="button" onClick={confirmRemoveLegacyHistory} className="flex-1 min-h-[44px] bg-brand hover:bg-orange-400 text-brand-foreground px-6 py-3 rounded-xl font-bold shadow-lg transition-all active:scale-95">Remover</button>
                         </div>
                     </div>
                 </div>

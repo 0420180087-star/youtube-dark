@@ -384,11 +384,10 @@ export const LocalAgentsPanel: React.FC = () => {
           </div>
         </div>
 
-        {/* CREATE KEY */}
-        <div className="p-4 rounded-xl border border-slate-800 bg-slate-950/50 space-y-3">
-          <div className="text-sm font-bold text-slate-300 flex items-center gap-2">
+        <details className="ds-panel">
+          <summary className="cursor-pointer text-sm font-bold text-slate-300 flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-cyan-400" /> Chaves de agente
-          </div>
+          </summary>
           <div className="flex flex-col md:flex-row gap-2 md:items-end">
             <div className="flex-1">
               <label htmlFor="agent-new-name" className="block text-sm font-medium text-slate-300 mb-1">Nome do agente</label>
@@ -519,13 +518,12 @@ export const LocalAgentsPanel: React.FC = () => {
               </div>
             ))}
           </div>
-        </div>
+        </details>
 
-        {/* QUEUE */}
-        <div className="p-4 rounded-xl border border-slate-800 bg-slate-950/50 space-y-3">
-          <div className="text-sm font-bold text-slate-300 flex items-center gap-2">
+        <details className="ds-panel">
+          <summary className="cursor-pointer text-sm font-bold text-slate-300 flex items-center gap-2">
             <Send className="w-4 h-4 text-cyan-400" /> Enviar roteiro para a fila
-          </div>
+          </summary>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             <div>
               <label htmlFor="agent-queue-project" className="block text-sm font-medium text-slate-300 mb-1">Projeto</label>
@@ -592,7 +590,7 @@ export const LocalAgentsPanel: React.FC = () => {
               {queueMsg.text}
             </div>
           )}
-        </div>
+        </details>
 
         {/* JOBS */}
         <div className="space-y-2">

@@ -16,15 +16,13 @@ interface Props {
 }
 
 export const YoutubeReconnectBanner: React.FC<Props> = ({ projectId }) => {
-  const { needsYoutubeReconnect, connectYoutube, clearReconnectFlag, youtubeChannel } = useAuth();
+  const { reconnectProject, connectYoutube, clearReconnectFlag } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [confirmingDismiss, setConfirmingDismiss] = useState(false);
 
-  if (!needsYoutubeReconnect) return null;
-
   const currentProjectId = projectId || location.pathname.match(/\/project\/([^/]+)/)?.[1];
-  const channelName = youtubeChannel?.title?.trim();
+  if (!reconnectProject || currentProjectId !== reconnectProject) return null;
 
   const handleReconnect = () => {
     if (!currentProjectId) {
@@ -43,7 +41,7 @@ export const YoutubeReconnectBanner: React.FC<Props> = ({ projectId }) => {
     >
       <AlertTriangle aria-hidden="true" className="w-5 h-5 text-amber-400 shrink-0" />
       <p className="text-sm text-amber-100 flex-1 min-w-[220px]">
-        A autorização do YouTube{channelName ? <> do canal <strong>{channelName}</strong></> : ''} expirou.
+        A autorização do YouTube deste projeto expirou.
         Reconecte para continuar postando automaticamente — enquanto isso,{' '}
         <strong>vídeos agendados podem não postar</strong>.
         {!currentProjectId && ' A reconexão é feita dentro de cada projeto: abra o projeto do canal e clique em “Conectar canal”.'}

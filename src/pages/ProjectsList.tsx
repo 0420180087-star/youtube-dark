@@ -1,15 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useProjects } from '../context/ProjectContext';
 import { ProjectCard } from '../components/ProjectCard';
 import { CreateProjectModal } from '../components/CreateProjectModal';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '../components/EmptyState';
+import { getUserSettings } from '../services/userDataService';
 import { LoadingState } from '../components/LoadingState';
-import { ConfirmDialog } from '../components/ConfirmDialog';
-import { Project } from '../types';
+import { Project, ProjectStatus } from '../types';
 import { Search, Plus, X, Layers } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { toast } from '../hooks/use-toast';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { strings } from '../lib/strings';
 
 type SortBy = 'recent' | 'name' | 'videos';
@@ -26,7 +25,7 @@ const lastActivity = (p: Project) =>
   );
 
 export const ProjectsList: React.FC = () => {
-  const { projects, addProject, deleteProject, isLoading } = useProjects();
+  const { projects, addProject, isLoading } = useProjects();
   const navigate = useNavigate();
   // Busca e ordenação vivem na URL (?q=&sort=): sobrevivem a voltar/recarregar.
   // Atualizações usam replace para não encher o histórico a cada tecla.
@@ -48,14 +47,25 @@ export const ProjectsList: React.FC = () => {
   const setSearchQuery = (value: string) => updateParams({ q: value });
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
+  const [needsKey, setNeedsKey] = useState(false);
+  useEffect(() => {
+    let live = true;
+    getUserSettings().then(data => {
+      if (live) setNeedsKey(!data?.gemini_api_keys?.length && !import.meta.env.VITE_GEMINI_API_KEY && !import.meta.env.VITE_API_KEY);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const videos = projects.flatMap(p => p.videos);
+  const count = (value: ProjectStatus) => videos.filter(v => v.status === value).length;
+  const first = projects[0];
+  const copy = strings.projects;
 
   const normalizedQuery = normalizeText(searchQuery.trim());
   const filteredProjects = projects.filter((p) =>
     !normalizedQuery ||
     normalizeText(p.title).includes(normalizedQuery) ||
-    (p.description ? normalizeText(p.description).includes(normalizedQuery) : false),
-  );
+    normalizeText(p.description || '').includes(normalizedQuery) ||
+    normalizeText(p.youtubeChannelData?.title || '').includes(normalizedQuery));
 
   const sortedProjects = [...filteredProjects].sort((a, b) => {
     if (sortBy === 'name') return a.title.localeCompare(b.title, 'pt-BR');
@@ -69,31 +79,15 @@ export const ProjectsList: React.FC = () => {
     navigate(`/project/${project.id}`);
   };
 
-  const handleDeleteClick = (id: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const project = projects.find((p) => p.id === id);
-    if (project) setProjectToDelete(project);
-  };
-
-  const confirmDelete = () => {
-    if (!projectToDelete) return;
-    const title = projectToDelete.title;
-    deleteProject(projectToDelete.id);
-    setProjectToDelete(null);
-    toast({ title: 'Projeto excluído', description: strings.feedback.projectDeleted(title) });
-  };
-
   if (isLoading) {
     return <LoadingState message={strings.projects.loading} />;
   }
 
   return (
-    <div className="flex min-h-full flex-col space-y-8">
+    <div className="space-y-6">
       <PageHeader
         icon={Layers}
         title={strings.projects.title}
-        description={strings.projects.description}
         actions={
           <button
             type="button"
@@ -106,7 +100,21 @@ export const ProjectsList: React.FC = () => {
         }
       />
 
-      {/* Busca e ordenação */}
+      {(!first || needsKey || !projects.some(p => p.youtubeChannelData?.id)) && (
+        <div className="surface-card flex flex-wrap items-center gap-x-5 gap-y-2 p-4 text-sm">
+          <strong>{copy.setup}</strong>
+          {needsKey && <Link className="action-link" to="/settings?tab=apis">{copy.addKey}</Link>}
+          {!first ? <span>{copy.emptyBody}</span> : !projects.some(p => p.youtubeChannelData?.id) &&
+            <Link className="action-link" to={`/project/${first.id}?tab=settings&section=channel`}>{copy.linkChannel}</Link>}
+        </div>
+      )}
+      {first && <>
+      <div className="ds-stats">
+        <span><b>{videos.length}</b> {copy.videos}</span>
+        <Link to="/scheduler?view=list"><b>{count(ProjectStatus.SCHEDULED)}</b> {copy.scheduled}</Link>
+        <Link to="/scheduler?view=ready"><b>{count(ProjectStatus.VIDEO_GENERATED)}</b> {copy.ready}</Link>
+        <Link to="/automation?tab=runs"><b>{count(ProjectStatus.STANDBY)}</b> {copy.waiting}</Link>
+      </div>
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
           <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
@@ -147,33 +155,7 @@ export const ProjectsList: React.FC = () => {
         </div>
       </div>
 
-      <p aria-live="polite" className="-mt-4 text-sm text-muted-foreground">
-        {projects.length === 0
-          ? strings.projects.count(0)
-          : searchQuery.trim()
-            ? strings.projects.countFiltered(sortedProjects.length, projects.length, searchQuery.trim())
-            : strings.projects.count(projects.length)}
-      </p>
-
-      {/* Grade de projetos */}
       {sortedProjects.length === 0 ? (
-        projects.length === 0 ? (
-          <EmptyState
-            icon={Layers}
-            title={strings.projects.emptyTitle}
-            description={strings.projects.emptyBody}
-            action={
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(true)}
-                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-brand px-5 py-3 font-bold text-brand-foreground transition-colors hover:bg-brand-strong"
-              >
-                <Plus aria-hidden="true" className="h-4 w-4" />
-                {strings.projects.newProject}
-              </button>
-            }
-          />
-        ) : (
           <EmptyState
             icon={Search}
             title={strings.projects.emptySearchTitle(searchQuery.trim())}
@@ -189,24 +171,13 @@ export const ProjectsList: React.FC = () => {
               </button>
             }
           />
-        )
       ) : (
-        <div className="grid grid-cols-1 gap-6 pb-10 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="ds-project-grid" aria-live="polite">
           {sortedProjects.map((project) => (
-            <ProjectCard key={project.id} project={project} onDelete={handleDeleteClick} />
+            <ProjectCard key={project.id} project={project} />
           ))}
         </div>
-      )}
-
-      <ConfirmDialog
-        open={Boolean(projectToDelete)}
-        onOpenChange={(open) => { if (!open) setProjectToDelete(null); }}
-        title={strings.projects.deleteTitle}
-        description={projectToDelete ? strings.projects.deleteBody(projectToDelete.title) : ''}
-        confirmLabel={strings.projects.deleteConfirm}
-        onConfirm={confirmDelete}
-        destructive
-      />
+      )}</> }
 
       <CreateProjectModal open={isModalOpen} onClose={() => setIsModalOpen(false)} onCreate={handleCreate} />
     </div>

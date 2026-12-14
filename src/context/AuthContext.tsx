@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { UserProfile, YouTubeChannel } from '../types';
+import { UserProfile } from '../types';
+import { strings } from '../lib/strings';
 import {
   loadEncryptedJSON,
   loadEncryptedString,
@@ -25,19 +26,15 @@ interface AuthContextType {
   /** true quando a sessão local terminou de ser carregada (evita redirect precoce). */
   isReady: boolean;
   googleClientId: string;
-  youtubeChannel: YouTubeChannel | null;
-  accessToken: string | null;
-  /** true quando o Google revogou o refresh_token — app precisa reconectar */
-  needsYoutubeReconnect: boolean;
+  reconnectProject: string | null;
+  loginError: string;
+  acceptLogin: (token: string) => Promise<void>;
 
-  setGoogleClientId: (id: string) => void;
+  setGoogleClientId: (id: string) => Promise<void>;
   login: () => Promise<void>;
   logout: () => void;
-  connectYoutube: (projectId?: string) => Promise<void>;
-  disconnectYoutube: () => void;
-  refreshYouTubeToken: (projectId?: string) => Promise<string | null>;
-  setYoutubeToken: (token: string) => Promise<void>;
-  setYoutubeChannelData: (channel: YouTubeChannel | null) => Promise<void>;
+  connectYoutube: (projectId: string) => Promise<void>;
+  refreshYouTubeToken: (projectId: string, channelId: string) => Promise<string | null>;
   clearReconnectFlag: () => void;
 }
 
@@ -50,26 +47,12 @@ const AuthContext: React.Context<AuthContextType | undefined> =
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [youtubeChannel, setYoutubeChannel] = useState<YouTubeChannel | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [loginError, setLoginError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [googleClientId, setGoogleClientIdState] = useState('');
-  const [needsYoutubeReconnect, setNeedsYoutubeReconnect] = useState(
-    () => localStorage.getItem(NEEDS_RECONNECT_KEY) === '1'
-  );
+  const [reconnectProject, setReconnectProject] = useState<string | null>(null);
   const configuredGoogleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
-
-  const persistAccessToken = async (token: string) => {
-    setAccessToken(token);
-    setNeedsYoutubeReconnect(false);
-    localStorage.removeItem(NEEDS_RECONNECT_KEY);
-    try {
-      await saveEncryptedString(ACCESS_TOKEN_STORAGE_KEY, token);
-    } catch (e) {
-      console.warn('[Auth] Não foi possível salvar token localmente:', e);
-    }
-  };
 
   useEffect(() => {
     const initAuth = async () => {
@@ -82,67 +65,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(profile);
         }
 
-        const channel = await loadEncryptedJSON<YouTubeChannel>('ds_youtube_channel');
-        if (channel?.id) setYoutubeChannel(channel);
-
-        // ── Auto-refresh na inicialização ────────────────────────────────────
-        //
-        // Passa project_id vazio ('') para que a edge function use a camada B
-        // (busca o refresh_token mais recente do usuário), independente de qual
-        // projeto foi autenticado. Isso resolve o problema de reconexão diária.
-        //
-        // Fluxo:
-        //   1. Tenta renovar via Supabase Edge Function (usa refresh_token salvo)
-        //   2. Se a edge function retornar needsReconnect=true (invalid_grant),
-        //      marca a flag para a UI exibir o aviso uma única vez
-        //   3. Se falhar por rede, restaura o token cacheado se ainda for válido
-        //
-        // SECURITY (revisão 2026-12-08): a Edge Function refresh-token agora
-        // exige prova de identidade (google_token). Antes de pedir a
-        // renovação, tenta renovar em silêncio o token do login (GIS,
-        // sem prompt) para que a prova exista e esteja válida. Se não der,
-        // a chamada abaixo ainda tenta com o token guardado; se ele estiver
-        // vencido, a função recusa e caímos no fluxo de token cacheado /
-        // aviso de reconexão que já existia.
-        try {
-          const { renewGoogleToken } = await import('../services/userDataService');
-          await renewGoogleToken(false, profile.email);
-        } catch { /* segue com o token guardado */ }
-
-        let freshTokenSet = false;
-        if (profile?.email) {
-          const result = await callRefreshTokenFull('', profile.email, clientId || undefined);
-
-          if (result.accessToken) {
-            await persistAccessToken(result.accessToken);
-            freshTokenSet = true;
-            console.log('[Auth] ✅ Token renovado automaticamente na inicialização');
-          } else if (result.needsReconnect) {
-            // refresh_token foi revogado pelo Google (invalid_grant)
-            // Acontece se: usuário removeu permissão no Google Account settings,
-            // ou o token ficou sem uso por 6 meses (muito raro com o cron ativo)
-            setNeedsYoutubeReconnect(true);
-            localStorage.setItem(NEEDS_RECONNECT_KEY, '1');
-            console.warn('[Auth] ⚠️ refresh_token revogado — usuário precisa reconectar o YouTube');
-          }
-        }
-
-        if (!freshTokenSet) {
-          const cached = await loadEncryptedString(ACCESS_TOKEN_STORAGE_KEY);
-          if (cached && (await isAccessTokenValid(cached))) {
-            setAccessToken(cached);
-            console.log('[Auth] Cached token válido — restaurado.');
-          } else if (cached) {
-            localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
-            console.log('[Auth] Cached token expirado — descartado.');
-          }
-        }
-
-        // ── Renovação do token do LOGIN (identidade do app) ──────────────────
-        //
-        // Antes só o token do CANAL era renovado no boot; o do login vencia em
-        // ~1h e as leituras/gravações de chaves (user-data) falhavam com 401
-        // mesmo com o usuário visivelmente logado.
+        if (!profile?.email || new URLSearchParams(location.search).get('state')?.startsWith('panel.')) return;
         try {
           const loginToken = await loadEncryptedString(LOGIN_TOKEN_STORAGE_KEY);
           if (!loginToken || !(await isAccessTokenValid(loginToken))) {
@@ -174,6 +97,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const login = async () => {
+    setLoginError('');
     setIsLoading(true);
 
     const activeClientId = googleClientId ? googleClientId.trim() : '';
@@ -205,25 +129,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
+    const timeout = window.setTimeout(() => {
+      setLoginError(strings.login.popupFailed);
+      setIsLoading(false);
+    }, 45000);
     try {
       const client = google.accounts.oauth2.initTokenClient({
         client_id: activeClientId,
         scope: 'https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email',
         callback: async (tokenResponse: any) => {
-          if (tokenResponse && tokenResponse.access_token) {
-            await fetchUserProfile(tokenResponse.access_token);
-          }
+          window.clearTimeout(timeout);
+          if (tokenResponse?.access_token) {
+            await fetchUserProfile(tokenResponse.access_token).catch(() => setLoginError(strings.login.loginFailed));
+          } else setLoginError(strings.login.loginFailed);
           setIsLoading(false);
         },
-        error_callback: (err: any) => {
-          console.error('GIS Error:', err);
+        error_callback: () => {
+          window.clearTimeout(timeout);
+          setLoginError(strings.login.popupFailed);
           setIsLoading(false);
         },
       });
 
       client.requestAccessToken();
     } catch (e: any) {
-      console.error('Auth Crash', e);
+      window.clearTimeout(timeout);
+      setLoginError(strings.login.popupFailed);
       setIsLoading(false);
     }
   };
@@ -232,6 +163,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
         headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) throw new Error('Failed to fetch profile');
       const data = await res.json();
@@ -240,42 +172,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         email: data.email,
         picture: data.picture,
       };
+      if (!profile.email) throw new Error(strings.login.loginFailed);
+      await saveEncryptedString(LOGIN_TOKEN_STORAGE_KEY, token);
+      await saveEncryptedJSON('ds_user_profile', profile);
       setUser(profile);
 
-      await saveEncryptedJSON('ds_user_profile', profile);
-
-      // Persiste o token do login básico imediatamente — já provado válido
-      // (acabou de responder ao userinfo acima) e suficiente para a Edge
-      // Function de configurações, que exige apenas QUALQUER token Google
-      // válido, não necessariamente com escopo do YouTube. Sem isso, salvar
-      // as chaves de API (Gemini/Pexels) ficava bloqueado até o usuário
-      // conectar o YouTube pelo menos uma vez — mesmo já estando logado.
-      await persistAccessToken(token);
-      // Identidade separada: este token é SEMPRE da conta de login.
-      try { await saveEncryptedString(LOGIN_TOKEN_STORAGE_KEY, token); } catch { /* ignore */ }
-
-      if (profile.email) {
-        try {
-          // user_profiles só via Edge Function project-data (e-mail do token).
-          const { error } = await upsertCloudProfile(profile.name || '', profile.picture || '');
-          if (error) console.warn('[Supabase] Falha ao salvar perfil:', error.message);
-        } catch (e) {
-          console.warn('[Supabase] Falha ao salvar perfil:', e);
-        }
-      }
-
-      // Se o usuário já conectou o YouTube antes, troca pelo token com esse
-      // escopo assim que disponível — melhor esforço, silencioso.
-      try {
-        const check = await callRefreshTokenFull('', profile.email, googleClientId || undefined);
-        if (check.accessToken) {
-          await persistAccessToken(check.accessToken);
-        }
-      } catch (e) {
-        console.warn('[Auth] Verificação pós-login falhou:', e);
-      }
-    } catch (e) {
-      console.error(e);
+      // O espelho do perfil não deve bloquear a conclusão do login.
+      void upsertCloudProfile(profile.name || '', profile.picture || '')
+        .then(({ error }) => { if (error) console.warn('[Supabase] Falha ao salvar perfil.'); })
+        .catch(() => console.warn('[Supabase] Perfil indisponível.'));
+    } catch {
+      throw new Error(strings.login.loginFailed);
     }
   };
 
@@ -313,83 +220,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
-  const connectYoutube = async (projectId?: string) => {
-    if (!user) { await login(); return; }
-    await triggerYoutubeOAuth(projectId || 'default', user.email);
+  const connectYoutube = async (projectId: string) => {
+    if (!user || !projectId || projectId === 'default') return;
+    await triggerYoutubeOAuth(projectId, user.email);
   };
 
-  const refreshYouTubeToken = async (projectId?: string): Promise<string | null> => {
-    const result = await callRefreshTokenFull(projectId || '', user?.email, googleClientId || undefined);
-    if (result.accessToken) {
-      await persistAccessToken(result.accessToken);
-      return result.accessToken;
-    }
-    if (result.needsReconnect) {
-      setNeedsYoutubeReconnect(true);
-      localStorage.setItem(NEEDS_RECONNECT_KEY, '1');
-    }
-    if (accessToken && await isAccessTokenValid(accessToken)) return accessToken;
-
-    try {
-      const cached = await loadEncryptedString(ACCESS_TOKEN_STORAGE_KEY);
-      if (cached && await isAccessTokenValid(cached)) {
-        setAccessToken(cached);
-        return cached;
-      }
-    } catch (e) {
-      console.warn('[Auth] Falha ao validar token cacheado:', e);
-    }
-
-    return null;
-  };
-
-  // IMPORTANTE: nunca chamar google.accounts.oauth2.revoke aqui. Revogar um
-  // access_token revoga a AUTORIZAÇÃO INTEIRA no Google — inclusive o
-  // refresh_token salvo na nuvem que a automação usa para postar. Era isso que
-  // fazia o canal "desconectar sozinho" (invalid_grant / HTTP 401) depois que o
-  // usuário saía e entrava de novo no app.
-  const disconnectYoutube = () => {
-    setYoutubeChannel(null);
-    setAccessToken(null);
-    setNeedsYoutubeReconnect(false);
-    localStorage.removeItem('ds_youtube_channel');
-    localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
-    localStorage.removeItem(NEEDS_RECONNECT_KEY);
+  const refreshYouTubeToken = async (projectId: string, channelId: string) => {
+    if (!projectId || !channelId) return null;
+    const result = await callRefreshTokenFull(projectId, user?.email, googleClientId, channelId);
+    if (result.needsReconnect) setReconnectProject(projectId);
+    if (result.accessToken) setReconnectProject(prev => prev === projectId ? null : prev);
+    return result.accessToken;
   };
 
   const logout = () => {
     // Sair só limpa a sessão local; a conexão do canal na nuvem continua
     // valendo para a automação.
-    disconnectYoutube();
+    setReconnectProject(null);
+    localStorage.removeItem('ds_youtube_channel');
+    localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    localStorage.removeItem(NEEDS_RECONNECT_KEY);
     setUser(null);
     localStorage.removeItem('ds_user_profile');
     localStorage.removeItem(LOGIN_TOKEN_STORAGE_KEY);
   };
 
-  const setYoutubeToken = async (token: string) => {
-    await persistAccessToken(token);
-  };
-
-  const setYoutubeChannelData = async (channel: YouTubeChannel | null) => {
-    setYoutubeChannel(channel);
-    if (channel?.id) {
-      await saveEncryptedJSON('ds_youtube_channel', channel);
-    } else {
-      localStorage.removeItem('ds_youtube_channel');
-    }
-  };
-
-  const clearReconnectFlag = () => {
-    setNeedsYoutubeReconnect(false);
-    localStorage.removeItem(NEEDS_RECONNECT_KEY);
-  };
-
   return (
     <AuthContext.Provider value={{
-      user, isLoading, isReady, googleClientId, youtubeChannel, accessToken,
-      needsYoutubeReconnect,
-      setGoogleClientId, login, logout, connectYoutube, disconnectYoutube,
-      refreshYouTubeToken, setYoutubeToken, setYoutubeChannelData, clearReconnectFlag,
+      user, isLoading, isReady, googleClientId, loginError, acceptLogin: fetchUserProfile,
+      setGoogleClientId, login, logout, connectYoutube, refreshYouTubeToken,
+      reconnectProject, clearReconnectFlag: () => setReconnectProject(null),
     }}>
       {children}
     </AuthContext.Provider>

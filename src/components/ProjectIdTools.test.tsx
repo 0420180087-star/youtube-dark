@@ -120,34 +120,16 @@ describe('ForceRunPanel', () => {
   });
 });
 
-describe('ProjectCard — botão de copiar o ID', () => {
+describe('ProjectCard — navegação contextual', () => {
   const project: any = {
     id: ID, title: 'Crimes impressionantes da vida real', description: 'd', createdAt: '2026-08-09T00:00:00.000Z',
     videos: [], defaultTone: 'Dark',
   };
   const Probe = () => <span data-testid="path">{useLocation().pathname}</span>;
-  const mount = (onDelete?: any) =>
-    render(<MemoryRouter initialEntries={['/projects']}><Probe /><ProjectCard project={project} onDelete={onDelete} /></MemoryRouter>);
-
-  it('copia o ID do projeto SEM navegar para a página do projeto', async () => {
-    mount(vi.fn());
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copiar ID do projeto Crimes impressionantes da vida real' })); });
-    expect(writeText).toHaveBeenCalledWith(ID);
-    expect(screen.getByTestId('path').textContent).toBe('/projects'); // não navegou
-  });
-
-  it('o botão de copiar fica no canto direito (right-3), separado do excluir à esquerda', () => {
-    const { unmount } = mount(vi.fn());
-    expect(screen.getByRole('button', { name: 'Copiar ID do projeto Crimes impressionantes da vida real' }).className).toContain('right-3');
-    expect(screen.getByRole('button', { name: 'Excluir projeto Crimes impressionantes da vida real' }).className).toContain('left-3');
-    unmount();
-    mount();
-    expect(screen.getByRole('button', { name: 'Copiar ID do projeto Crimes impressionantes da vida real' }).className).toContain('right-3');
-  });
-
-  it('o card continua levando ao projeto e mantendo o botão de excluir', () => {
-    mount(vi.fn());
-    expect(screen.getByRole('link').getAttribute('href')).toBe(`/project/${ID}`);
-    expect(screen.getByTitle('Excluir projeto Crimes impressionantes da vida real')).toBeTruthy();
+  it('leva aos ajustes do canal ausente sem abrir o editor e permite abrir o projeto', () => {
+    render(<MemoryRouter initialEntries={['/projects']}><Probe /><ProjectCard project={project} /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: /Abrir projeto/ }).getAttribute('href')).toBe(`/project/${ID}`);
+    expect(screen.getByRole('link', { name: /Conectar canal/ }).getAttribute('href')).toContain('section=channel');
+    expect(screen.queryByRole('button', { name: /Excluir/ })).toBeNull();
   });
 });

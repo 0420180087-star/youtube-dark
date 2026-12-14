@@ -30,6 +30,10 @@ export default {
         "brand-gradient": "linear-gradient(135deg, hsl(var(--brand-strong)) 0%, hsl(var(--warning)) 100%)",
       },
       colors: {
+        slate: {
+          950: 'hsl(var(--background))', 900: 'hsl(var(--surface))', 800: 'hsl(var(--border))',
+          700: '#3f3f46', 600: '#71717a', 500: '#96969f', 400: '#acacb6', 300: '#d4d4d8', 200: '#e4e4e7',
+        },
         surface: {
           DEFAULT: "hsl(var(--surface))",
           raised: "hsl(var(--surface-raised))",

@@ -1,26 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { Project, Video, ProjectStatus, VideoDuration, VisualScene, VisualEffect, ProjectIdea, LibraryItem, LibraryItemType, VideoFormat, AutoPilotStep } from '../types';
+import { Project, Video, ProjectStatus, VideoDuration, ProjectIdea, LibraryItem, LibraryItemType, VideoFormat, AutoPilotStep } from '../types';
 import { get, set, del } from 'idb-keyval';
 import { useAuth } from './AuthContext';
 import { deleteProjectAuth } from '../services/userDataService';
-import {
-  isProjectDataConfigured, listCloudProjects, listCloudProjectMetas,
-  getCloudProjectMeta, getCloudProject, getCloudProjectsByIds,
-  upsertCloudProject, deleteCloudProject,
-  acquireCloudAutopilotLock, releaseCloudAutopilotLock,
-} from '../services/projectDataService';
+import { isProjectDataConfigured, listCloudProjects, listCloudProjectMetas, getCloudProjectMeta, getCloudProject, getCloudProjectsByIds, upsertCloudProject, deleteCloudProject, acquireCloudAutopilotLock, releaseCloudAutopilotLock } from '../services/projectDataService';
 import { mergeProjectData, restoreCloudBlobs, stableSignature, cloneJson } from '../services/projectSync';
-import { 
-    generateVideoIdeas, 
-    VideoIdea as GeminiVideoIdea
-} from '../services/geminiService';
-import { 
-  runAutomationPipeline, 
-  calculateNextRunTime, 
-  PipelineCallbacks, 
-  PipelineResult, 
-  STEP_LABELS 
-} from '../services/automationService';
+import { VideoIdea as GeminiVideoIdea } from '../services/geminiService';
+import { runAutomationPipeline, calculateNextRunTime, PipelineCallbacks, PipelineResult, STEP_LABELS } from '../services/automationService';
 
 export interface AutoPilotLogEntry {
   id: string;
@@ -46,6 +32,7 @@ export interface AutoPilotProgress {
 interface ProjectContextType {
   projects: Project[];
   isLoading: boolean;
+  projectsReady: boolean;
   
   addProject: (channelTheme: string, description?: string) => Project;
   updateProject: (id: string, updates: Partial<Project>) => void;
@@ -77,9 +64,10 @@ interface ProjectContextType {
 const ProjectContext = createContext<ProjectContextType | undefined>(undefined);
 
 export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, accessToken, refreshYouTubeToken } = useAuth();
+  const { user, refreshYouTubeToken } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [hydratedKey, setHydratedKey] = useState('');
   const [autoPilotStatus, setAutoPilotStatus] = useState<string>('Idle');
   const [isAutoPilotRunning, setIsAutoPilotRunning] = useState(false);
   const [autoPilotLog, setAutoPilotLog] = useState<AutoPilotLogEntry[]>([]);
@@ -91,7 +79,6 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const isRunningAutomation = useRef(false);
   const projectsRef = useRef(projects);
   const userEmailRef = useRef<string>('');
-  const accessTokenRef = useRef<string | null>(null);
 
   // Sem login não existe armazenamento local: o app é de dono único.
   const storageKey = user?.email ? `darkstream_projects_${user.email}` : '';
@@ -255,6 +242,8 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    setHydratedKey('');
     const loadProjects = async () => {
       setIsLoading(true);
       cloudLoadedRef.current = false;
@@ -276,6 +265,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // STEP 1: Load from IndexedDB immediately — this is always fast (<50ms)
         // The UI becomes usable right away with local data
         const localData: Project[] = (await get(storageKey)) || [];
+        if (cancelled) return;
         if (Array.isArray(localData) && localData.length > 0) {
           projectsRef.current = localData; // síncrono: a gravação nunca pode enxergar um estado mais velho que a tela
           setProjects(localData);
@@ -287,6 +277,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // STEP 3: Sync with Supabase in background (non-blocking)
         if (isProjectDataConfigured() && user?.email) {
           const { data, error } = await listCloudProjects();
+          if (cancelled) return;
 
           if (!error && data && data.length > 0) {
             const remoteProjects: Project[] = data.map((row: any) => ({
@@ -345,23 +336,25 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
         cloudLoadedRef.current = true;
       } catch (e) {
+        if (cancelled) return;
         console.error('Failed to load projects', e);
         cloudLoadedRef.current = true;
         setIsLoading(false);
         try {
           const fallback = await get(storageKey);
+          if (cancelled) return;
           const fallbackProjects: Project[] = Array.isArray(fallback) ? fallback : [];
           projectsRef.current = fallbackProjects;
           setProjects(fallbackProjects);
-        } catch { projectsRef.current = []; setProjects([]); }
+        } catch { if (!cancelled) { projectsRef.current = []; setProjects([]); } }
       }
     };
-    loadProjects();
+    void loadProjects().then(() => { if (!cancelled) setHydratedKey(storageKey); });
+    return () => { cancelled = true; };
   }, [storageKey, user?.email]);
 
   useEffect(() => { projectsRef.current = projects; }, [projects]);
   useEffect(() => { userEmailRef.current = user?.email || ''; }, [user?.email]);
-  useEffect(() => { accessTokenRef.current = accessToken; }, [accessToken]);
 
   // Save projects — local immediately; Supabase debounced + diffed to avoid request floods
   const lastSyncSnapshotRef = useRef<Map<string, string>>(new Map());
@@ -593,56 +586,10 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { nextRunDate: next, isEligible: next <= new Date() };
   };
 
-  const repairYouTubeConnection = async (project: Project, token: string): Promise<Project> => {
-    if (project.youtubeChannelData) return project;
-    try {
-      const res = await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) return project;
-      const data = await res.json();
-      const ch = data.items?.[0];
-      if (!ch?.id) return project;
-      const youtubeChannelData = {
-        id: ch.id,
-        title: ch.snippet?.title || '',
-        thumbnailUrl: ch.snippet?.thumbnails?.default?.url || '',
-        subscriberCount: ch.statistics?.subscriberCount || '',
-      };
-      const repaired = { ...project, isYoutubeConnected: true, youtubeChannelData };
-      updateProject(project.id, { isYoutubeConnected: true, youtubeChannelData });
-      return repaired;
-    } catch (e) {
-      console.warn('[AutoPilot] Não foi possível reparar dados do canal:', e);
-      return project;
-    }
-  };
-
   const runFullPipeline = async (project: Project) => {
     if (isRunningAutomation.current) return;
 
-    let runnableProject = project;
-    let currentToken = accessTokenRef.current;
-    if (!currentToken) {
-      setAutoPilotStatus('Renovando sessão do YouTube...');
-      try {
-        currentToken = await refreshYouTubeToken(project.id);
-        accessTokenRef.current = currentToken;
-      } catch (e) {
-        console.warn('[AutoPilot] Refresh do YouTube falhou antes da criação; seguindo até STANDBY no upload:', e);
-        currentToken = null;
-      }
-    }
-    if (currentToken && !runnableProject.youtubeChannelData) {
-      runnableProject = await repairYouTubeConnection(runnableProject, currentToken);
-    }
-    if (!currentToken || !runnableProject.youtubeChannelData) {
-      const reason = !runnableProject.youtubeChannelData
-        ? "canal YouTube ainda não configurado; o vídeo será criado e ficará em STANDBY no upload"
-        : "YouTube será renovado novamente no upload; o vídeo será criado primeiro";
-      setAutoPilotStatus(`Auto-Pilot: ${reason}`);
-      addLogEntry({ projectId: runnableProject.id, projectTitle: runnableProject.title, status: 'running', message: reason, step: 'upload' });
-    }
+    const runnableProject = project;
 
     // Acquire distributed lock before starting.
     // This prevents the browser and GitHub Actions from running the same
@@ -705,15 +652,12 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       updateIdeaStatus,
       getLatestProject: (id) => projectsRef.current.find(p => p.id === id),
       saveGeneratedIdeas,
-      // Live token getter — guarantees the most recently refreshed token is used,
-      // even if the pipeline has been running for many minutes.
-      getYoutubeAccessToken: () => accessTokenRef.current,
       refreshYoutubeAccessToken: async () => {
-        const token = await refreshYouTubeToken(runnableProject.id);
-        accessTokenRef.current = token;
-        return token;
+        const current = projectsRef.current.find(p => p.id === project.id);
+        const channelId = current?.youtubeChannelData?.id;
+        if (!channelId || channelId !== project.youtubeChannelData?.id) return null;
+        return refreshYouTubeToken(project.id, channelId);
       },
-      youtubeAccessToken: currentToken,
     };
 
     // Wrap pipeline in try/finally so isRunningAutomation is ALWAYS released.
@@ -981,7 +925,8 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   return (
     <ProjectContext.Provider value={{ 
-      projects, isLoading, autoPilotStatus, isAutoPilotRunning, autoPilotLog, autoPilotProgress,
+      projects, isLoading, projectsReady: !!storageKey && hydratedKey === storageKey,
+      autoPilotStatus, isAutoPilotRunning, autoPilotLog, autoPilotProgress,
       addProject, updateProject, getProject, deleteProject, 
       saveGeneratedIdeas, updateIdeaStatus, markIdeaAsUsed, removeIdeaFromHistory,
       addLibraryItem, deleteLibraryItem,

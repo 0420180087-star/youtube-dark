@@ -20,37 +20,37 @@
     color-scheme: dark;
 
     /* Base (shadcn) */
-    --background: 222.2 84% 4.9%; /* #020617 */
-    --foreground: 214.3 31.8% 91.4%; /* #E2E8F0 */
+    --background: 240 10% 4%;
+    --foreground: 0 0% 98%;
 
-    --card: 224 46% 11%; /* #0F1629 */
+    --card: 240 7% 9%;
     --card-foreground: 210 40% 98%; /* #F8FAFC */
 
-    --popover: 224 46% 11%;
+    --popover: 240 7% 11%;
     --popover-foreground: 210 40% 98%;
 
-    --primary: 24.6 95% 53.1%; /* #F97316 */
+    --primary: 25 100% 54%;
     --primary-foreground: 222.2 84% 4.9%;
 
-    --secondary: 217.2 32.6% 17.5%; /* #1E293B */
+    --secondary: 240 6% 15%;
     --secondary-foreground: 210 40% 98%;
 
-    --muted: 222.2 47.4% 11.2%; /* #0F172A */
-    --muted-foreground: 215 20.2% 65.1%; /* #94A3B8 */
+    --muted: 240 6% 11%;
+    --muted-foreground: 240 5% 68%;
 
-    --accent: 217.2 32.6% 17.5%;
+    --accent: 240 6% 16%;
     --accent-foreground: 210 40% 98%;
 
     --destructive: 0 72.2% 50.6%; /* #DC2626 (texto branco passa AA) */
     --destructive-foreground: 30 100% 97%;
 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
+    --border: 240 6% 18%;
+    --input: 240 6% 23%;
     --ring: 24.6 95% 53.1%;
 
     --radius: 0.75rem;
 
-    --sidebar-background: 220 49% 8.4%; /* #0B1220 */
+    --sidebar-background: 240 6% 7%;
     --sidebar-foreground: 214.3 31.8% 91.4%;
     --sidebar-primary: 24.6 95% 53.1%;
     --sidebar-primary-foreground: 222.2 84% 4.9%;
@@ -60,13 +60,13 @@
     --sidebar-ring: 24.6 95% 53.1%;
 
     /* Semânticos do produto */
-    --surface: 224 46% 11%; /* #0F1629 */
-    --surface-raised: 220 39% 13.5%; /* #151E30 */
+    --surface: 240 7% 9%;
+    --surface-raised: 240 7% 12%;
     --text-strong: 210 40% 98%; /* #F8FAFC */
-    --text-muted: 215 20.2% 65.1%; /* #94A3B8 */
-    --text-subtle: 217 13% 56%; /* #7C8AA0 */
+    --text-muted: 240 5% 68%;
+    --text-subtle: 240 5% 59%;
 
-    --brand: 24.6 95% 53.1%; /* #F97316 */
+    --brand: 25 100% 54%;
     --brand-strong: 20.5 90.2% 48.2%; /* #EA580C */
     --brand-foreground: 222.2 84% 4.9%;
 
@@ -158,6 +158,45 @@
 }
 
 @layer components {
+  .ds-shell { @apply flex h-dvh flex-col overflow-hidden md:flex-row; }
+  .ds-sidebar { @apply flex h-14 items-center justify-between border-b bg-sidebar px-4 md:h-full md:w-52 md:shrink-0 md:flex-col md:items-stretch md:justify-start md:border-b-0 md:border-r md:py-7 lg:w-60; }
+  .ds-logo { @apply flex items-center gap-2 font-display text-xl font-bold tracking-tight md:pl-2; }
+  .ds-logo span { @apply grid size-8 place-items-center rounded-lg bg-brand text-brand-foreground; }
+  .ds-nav {
+    @apply fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t bg-sidebar md:static md:mt-9 md:flex md:flex-col md:gap-1 md:border-none;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .ds-nav a { @apply flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-strong md:min-h-11 md:flex-row md:justify-start md:gap-3 md:px-3 md:text-sm; }
+  .ds-nav a[aria-current] { @apply text-brand md:bg-brand/10; }
+  .ds-profile { @apply flex min-h-11 items-center gap-3 text-sm md:mt-auto md:border-t md:pt-5; }
+  .ds-profile :is(img,span) { @apply grid size-8 shrink-0 place-items-center rounded-full bg-secondary; }
+  .ds-profile b { @apply hidden font-medium md:block; }
+  .ds-content { @apply mx-auto max-w-[1340px] p-4 md:p-7 lg:p-10; }
+  @media(max-width:767px) {
+    .ds-shell main { margin-bottom: calc(4rem + env(safe-area-inset-bottom)); }
+  }
+  .ds-stats { @apply grid grid-cols-2 gap-1 rounded-xl border bg-surface p-2 sm:grid-cols-4; }
+  .ds-stats > * { @apply flex min-h-11 items-center gap-2 rounded-lg px-3 text-xs text-muted-foreground lg:text-sm; }
+  .ds-stats a:hover { @apply bg-secondary; }
+  .ds-stats b { @apply font-display text-xl text-foreground; }
+  .ds-project-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,295px),1fr)); gap:1.25rem; }
+  .ds-card { @apply min-w-0 overflow-hidden rounded-2xl border bg-surface transition-colors hover:border-brand/50; }
+  .ds-cover { @apply relative h-32 overflow-hidden; background:linear-gradient(125deg,hsl(var(--tone) 56% 13%),hsl(var(--tone) 54% 29%)); }
+  .tone-0 { --tone: 21; } .tone-1 { --tone: 192; } .tone-2 { --tone: 257; } .tone-3 { --tone: 344; }
+  .ds-cover > :is(img,svg) { @apply size-full object-cover; }
+  .ds-cover > svg { stroke:hsl(var(--tone) 95% 73% / .48); fill:none; }
+  .ds-cover span { @apply absolute bottom-3 left-4 flex items-center gap-1.5 rounded-md bg-black/70 px-2 py-1 text-xs; }
+  .action-link { @apply inline-flex min-h-11 items-center text-sm font-medium text-brand hover:underline; }
+  .ds-button { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border bg-secondary px-4 text-sm font-semibold transition-colors hover:border-brand/50 disabled:opacity-50; }
+  .ds-primary { @apply border-transparent bg-brand text-brand-foreground hover:bg-orange-400; }
+  .ds-tabs { @apply flex flex-wrap gap-x-4 gap-y-1 border-b; }
+  .ds-tabs > * { @apply min-h-11 border-b-2 border-transparent py-2 text-sm font-medium text-muted-foreground hover:text-strong; }
+  .ds-tabs > [aria-current], .ds-tabs > [aria-pressed=true] { @apply border-brand text-brand; }
+  .ds-field { @apply min-h-11 min-w-0 max-w-full rounded-lg border bg-background px-3 py-2 text-sm; }
+  .ds-panel { @apply min-w-0 space-y-4 rounded-2xl border bg-surface p-4 md:p-6; }
+  .ds-section-menu { @apply flex flex-wrap content-start gap-1 lg:flex-col; }
+  .ds-section-menu button { @apply min-h-11 rounded-lg px-3 text-left text-sm text-muted-foreground hover:bg-secondary; }
+  .ds-section-menu button[aria-pressed=true] { @apply bg-secondary font-semibold text-strong; }
   /* Superfície padrão de card — evita repetir borda/fundo/sombra. */
   .surface-card {
     @apply rounded-2xl border border-border bg-surface shadow-card;

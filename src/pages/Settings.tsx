@@ -1,14 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { encryptData, decryptData } from '../services/securityService';
 import { supabase } from '../lib/supabaseClient';
-import { Settings as SettingsIcon, User, Key, Shield, LogOut, Save, CheckCircle, RefreshCw, AlertTriangle, Trash2, Youtube, LogIn, Copy, ExternalLink, Plus, X, Link2, Activity, Cloud, CloudOff } from 'lucide-react';
-import { getKeyStatus, clearExhaustedKeys } from '../services/geminiService';
+import { Settings as SettingsIcon, Key, Shield, LogOut, CheckCircle, RefreshCw, AlertTriangle, LogIn, Copy, ExternalLink, Plus, X, Activity, Cloud, CloudOff } from 'lucide-react';
+
 import { getUserSettings, saveUserSettings, renewGoogleToken } from '../services/userDataService';
 import { sendKeysToAutomation, getKeyDropStatus } from '../services/keyDropService';
-import { LocalAgentsPanel } from '../components/LocalAgentsPanel';
-import { AutomationTestPanel } from '../components/AutomationTestPanel';
+import { GeminiTest } from '../components/AutomationTestPanel';
 import { PageHeader } from '../components/PageHeader';
 import { strings } from '../lib/strings';
 import { formatDateTime } from '../lib/datetime';
@@ -16,7 +15,7 @@ import { formatDateTime } from '../lib/datetime';
 type CloudSyncState = 'unknown' | 'checking' | 'synced' | 'pending' | 'local_only' | 'error';
 
 export const Settings: React.FC = () => {
-    const { user, logout, googleClientId, setGoogleClientId, isLoading: isAuthLoading, youtubeChannel, disconnectYoutube } = useAuth();
+    const { user, logout, googleClientId, setGoogleClientId } = useAuth();
     
     // Storage keys
     const singleKeyStorageKey = user?.email ? `ds_api_key_${user.email}` : 'ds_api_key';
@@ -40,11 +39,7 @@ export const Settings: React.FC = () => {
     const [saveFeedback, setSaveFeedback] = useState<{ ok: boolean; text: string } | null>(null);
     const [copyFeedback, setCopyFeedback] = useState('');
     const [confirmRemoveKeyIdx, setConfirmRemoveKeyIdx] = useState<number | null>(null);
-    const [confirmDisconnect, setConfirmDisconnect] = useState(false);
     const [confirmClientIdSave, setConfirmClientIdSave] = useState(false);
-    // Linha de base da chave Pexels já salva, para o "alterações não salvas"
-    // da barra fixa dizer a verdade (Gemini adiciona/remove na hora; Pexels e
-    // Client ID só gravam no botão Salvar).
     const [savedPexelsKey, setSavedPexelsKey] = useState('');
 
     const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -261,7 +256,7 @@ export const Settings: React.FC = () => {
             const encList = await encryptData(JSON.stringify(next));
             localStorage.setItem(multiKeyStorageKey, encList);
         } catch { /* falha local não impede sync */ }
-        await syncToCloud(next, pexelsKey);
+        await syncToCloud(next, savedPexelsKey);
     };
 
     const handleAddKey = async () => {
@@ -289,46 +284,36 @@ export const Settings: React.FC = () => {
                 localStorage.removeItem(multiKeyStorageKey);
             }
         } catch { /* idem */ }
-        await syncToCloud(newList, pexelsKey);
+        await syncToCloud(newList, savedPexelsKey);
         setKeyFeedback({ ok: true, text: 'Chave removida da lista. A automação deixa de usá-la; confira o selo da nuvem acima.' });
     };
 
+    const [params, setParams] = useSearchParams();
+    const copy = strings.settings;
+    const requested = params.get('tab');
+    const tab = requested === 'account' || requested === 'advanced' ? requested : 'apis';
     const handleSave = async () => {
-        // Validar o Client ID ANTES de gravar qualquer coisa: cancelar aqui
-        // não deixa salvamento parcial silencioso (antes as chaves já tinham
-        // sido gravadas quando o confirm aparecia).
         const cleanClientIdEarly = clientIdInput.trim();
+        if (tab === 'advanced') {
         if (cleanClientIdEarly && !cleanClientIdEarly.endsWith('.apps.googleusercontent.com') && !confirmClientIdSave) {
             setConfirmClientIdSave(true);
             setSaveFeedback({ ok: false, text: 'Nada foi salvo ainda: o Client ID não parece ser um ID padrão do Google (deve terminar em .apps.googleusercontent.com). Corrija na seção Conta Google ou clique em "Salvar mesmo assim" para gravar do jeito que está.' });
             return;
         }
         setConfirmClientIdSave(false);
+        try {
+          await setGoogleClientId(cleanClientIdEarly);
+          setSaveFeedback({ ok: true, text: copy.saved });
+        } catch {
+          setSaveFeedback({ ok: false, text: copy.saveError });
+        }
+        return;
+        }
         setIsSaving(true);
         setSaveSuccess(false);
         setSaveFeedback(null);
 
         try {
-            // 1. Encrypt and Save API Keys (As Array). If the user typed a key
-            // but forgot to click "Adicionar", save it too.
-            const cleanPendingKey = newKeyInput.trim();
-            const keysToSave = [...apiKeys, ...(cleanPendingKey && !apiKeys.includes(cleanPendingKey) ? [cleanPendingKey] : [])];
-            setApiKeys(keysToSave);
-            if (cleanPendingKey) setNewKeyInput('');
-
-            if (keysToSave.length > 0) {
-                const encList = await encryptData(JSON.stringify(keysToSave));
-                localStorage.setItem(multiKeyStorageKey, encList);
-                
-                // CRITICAL: Clean up legacy slots to prevent "ghost" key usage
-                localStorage.removeItem(singleKeyStorageKey);
-                localStorage.removeItem('ds_api_key');
-            } else {
-                localStorage.removeItem(multiKeyStorageKey);
-                localStorage.removeItem(singleKeyStorageKey);
-                if (!user) localStorage.removeItem('ds_api_key');
-            }
-
             // 2. Save Pexels Key
             if (pexelsKey.trim()) {
                 const encPexels = await encryptData(pexelsKey.trim());
@@ -337,17 +322,13 @@ export const Settings: React.FC = () => {
                 localStorage.removeItem('ds_pexels_api_key');
             }
 
-            // 3. Save Client ID (Via Context which handles encryption).
-            // A validação já aconteceu no início, antes de qualquer gravação.
-            const cleanClientId = cleanClientIdEarly;
-            setGoogleClientId(cleanClientId);
             setSavedPexelsKey(pexelsKey.trim());
 
             // 4. Sync to Supabase (via Edge Function user-data) so the GitHub
             //    Actions runner can read these keys per user. O selo na tela
             //    reflete a leitura de volta, não o que foi digitado.
-            const cloudOk = await syncToCloud(keysToSave, pexelsKey);
-            if (!cloudOk && keysToSave.length > 0) {
+            const cloudOk = await syncToCloud(apiKeys, pexelsKey);
+            if (!cloudOk) {
                 setIsSaving(false);
                 setSaveFeedback({ ok: false, text: 'Salvo só neste navegador — a automação NÃO vai enxergar as chaves ainda. Veja o aviso na seção de chaves Gemini e clique em "Entrar novamente e sincronizar".' });
                 return;
@@ -374,66 +355,34 @@ export const Settings: React.FC = () => {
         }
     };
 
-    // O que a barra fixa tem de verdade para salvar (o resto salva na hora,
-    // nas próprias seções: adicionar/remover chave Gemini e agentes).
-    const dirtyItems: string[] = [];
-    if (newKeyInput.trim()) dirtyItems.push('chave Gemini digitada e ainda não adicionada');
-    if (pexelsKey.trim() !== savedPexelsKey) dirtyItems.push('chave Pexels');
-    if (clientIdInput.trim() !== googleClientId.trim()) dirtyItems.push('Client ID do Google');
-
+    const dirty = tab === 'apis' ? pexelsKey.trim() !== savedPexelsKey
+      : tab === 'advanced' && clientIdInput.trim() !== googleClientId.trim();
+    const saveControl = <div className="space-y-3">
+      {saveFeedback && <p role={saveFeedback.ok ? 'status' : 'alert'} className="text-sm">{saveFeedback.text}</p>}
+      {saveSuccess && <p role="status">{copy.saved}</p>}
+      {(dirty || isSaving) && <button type="button" disabled={isSaving} onClick={handleSave} className="ds-button ds-primary">
+        {isSaving ? strings.common.loading : confirmClientIdSave ? copy.forceSave : strings.common.save}
+      </button>}
+    </div>;
     return (
-        <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-20">
-            
-            <PageHeader
-                icon={SettingsIcon}
-                title={strings.pages.settings}
-                description={strings.settings.description}
-                className="mb-8"
-            />
-
-            <nav aria-label="Primeiros passos" className="bg-slate-900/40 border border-slate-800 rounded-2xl p-6">
-                <h2 className="text-lg font-bold text-white">Primeiros passos, nesta ordem</h2>
-                <p className="text-sm text-slate-300 mt-1">Toque em um passo para ir direto à seção. O selo mostra o que já está feito de verdade.</p>
-                <ol className="mt-4 space-y-2">
-                    {[
-                        { href: '#settings-conta', label: '1. Conta Google — Client ID e login', done: !!user, hint: user ? `logado como ${user.email}` : 'ainda sem login' },
-                        { href: '#settings-gemini', label: '2. Chaves Gemini — gerar roteiros, vozes e visuais', done: apiKeys.length > 0 || hasEnvKey, hint: apiKeys.length > 0 ? `${apiKeys.length} chave(s) na lista` : hasEnvKey ? 'chave do sistema detectada' : 'nenhuma chave ainda' },
-                        { href: '#settings-pexels', label: '3. Chave Pexels — vídeos e imagens de estoque (opcional)', done: !!savedPexelsKey, hint: savedPexelsKey ? 'chave salva' : 'opcional, ainda sem chave' },
-                        { href: '#settings-automacao', label: '4. Testar a chave e ver a automação', done: cloudSync === 'synced', hint: cloudSync === 'synced' ? 'automação enxerga as chaves' : 'confira se a automação enxerga as chaves' },
-                        { href: '#settings-agentes', label: '5. Agentes locais (Hermes/OpenCode)', done: null, hint: 'só se você usa os agentes no seu computador' },
-                    ].map((step) => (
-                        <li key={step.href}>
-                            <a href={step.href} className="flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[44px] px-3 py-2 rounded-lg border border-slate-800 bg-slate-950/50 hover:border-orange-500/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
-                                <span className="text-sm font-medium text-slate-100">{step.label}</span>
-                                <span className={`text-xs px-2 py-0.5 rounded border ${step.done ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' : 'bg-slate-800 text-slate-300 border-slate-700'}`}>
-                                    {step.done === null ? 'Opcional' : step.done ? 'Feito' : 'Pendente'}
-                                </span>
-                                <span className="text-xs text-slate-400">{step.hint}</span>
-                            </a>
-                        </li>
-                    ))}
-                    <li>
-                        <Link to="/projects" className="flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[44px] px-3 py-2 rounded-lg border border-slate-800 bg-slate-950/50 hover:border-orange-500/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
-                            <span className="text-sm font-medium text-slate-100">6. Canal do YouTube — conectar dentro de cada projeto</span>
-                            <span className={`text-xs px-2 py-0.5 rounded border ${youtubeChannel ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' : 'bg-slate-800 text-slate-300 border-slate-700'}`}>
-                                {youtubeChannel ? 'Feito' : 'Pendente'}
-                            </span>
-                            <span className="text-xs text-slate-400">{youtubeChannel ? youtubeChannel.title : 'cada projeto conecta o seu canal'}</span>
-                        </Link>
-                    </li>
-                </ol>
-            </nav>
-
-            <div className="grid grid-cols-1 gap-8">
-                
+      <div className="max-w-4xl space-y-6">
+        <PageHeader icon={SettingsIcon} title={strings.pages.settings} />
+        <nav className="ds-tabs" aria-label={strings.pages.settings}>
+          {(['apis','account','advanced'] as const).map(key => <button key={key} aria-pressed={tab === key}
+            onClick={() => { setSaveFeedback(null); setSaveSuccess(false); setParams({tab:key}); }}>
+            {copy[key]}{(key === 'apis' ? pexelsKey.trim() !== savedPexelsKey || newKeyInput.trim() :
+              key === 'advanced' && clientIdInput.trim() !== googleClientId.trim()) ? ' •' : ''}
+          </button>)}
+        </nav>
+        {tab === 'apis' && <>
                 {/* API CONFIGURATION */}
                 <section id="settings-gemini" className="scroll-mt-24 bg-slate-900/40 border border-slate-800 rounded-2xl overflow-hidden">
                     <div className="p-6 border-b border-slate-800 bg-slate-900/60">
                         <h2 className="text-lg font-bold text-white flex items-center gap-2">
                             <Key aria-hidden="true" className="w-5 h-5 text-orange-400" />
-                            Configuração Gemini API (Criptografado)
+                            Gemini
                         </h2>
-                        <p className="text-sm text-slate-300 mt-1">Chaves usadas para gerar roteiros, vozes e visuais. <strong className="text-slate-100">Adicionar ou remover salva e sincroniza na hora</strong> — não precisa do botão Salvar. O selo abaixo mostra se a automação enxerga as chaves na nuvem.</p>
+                        <p className="text-sm text-muted-foreground">{copy.gemini}</p>
                     </div>
                     
                     <div className="p-6 space-y-6">
@@ -490,7 +439,7 @@ export const Settings: React.FC = () => {
                                     é este clique que renova e reenvia. */}
                                 {cloudSync !== 'synced' && (
                                     <button type="button"
-                                        onClick={() => syncToCloud(apiKeys, pexelsKey, true)}
+                                        onClick={() => syncToCloud(apiKeys, savedPexelsKey, true)}
                                         disabled={isSyncing}
                                         className="text-xs min-h-[40px] px-3 py-2 rounded-lg border border-orange-500/40 bg-orange-500/10 text-orange-200 hover:bg-orange-500/20 disabled:opacity-50 flex items-center gap-1.5"
                                     >
@@ -547,15 +496,13 @@ export const Settings: React.FC = () => {
                             {apiKeys.length > 0 && (
                                 <div className="space-y-2 mb-4">
                                     {apiKeys.map((k, idx) => (
-                                        <div key={idx} className="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-lg px-3 py-2">
+                                <div key={idx} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
                                             <div className="flex items-center gap-2 text-slate-400 font-mono text-xs">
                                                 <Key className="w-3 h-3 text-slate-400" />
-                                                <span>•••••••••••••••••••••{k.slice(-4)}</span>
+                                    <span>••••{k.length > 8 && k.slice(-4)}</span>
                                                 <span className="text-xs bg-slate-800 px-1 rounded text-slate-400">#{idx + 1}</span>
-                                                <span title="A chave está salva na lista, mas não foi testada aqui. Use Testar no painel abaixo para verificar." className="text-xs bg-slate-800 text-slate-300 border border-slate-700 px-1.5 py-0.5 rounded flex items-center gap-1">
-                                                    <Activity aria-hidden="true" className="w-3 h-3" /> Salva · não verificada
-                                                </span>
-                                            </div>
+                                  </div>
+                                  <GeminiTest apiKey={k} />
                                             {confirmRemoveKeyIdx === idx ? (
                                                 <span className="flex flex-wrap items-center gap-2">
                                                     <span className="text-xs text-red-300">Remover? A automação para de usar esta chave.</span>
@@ -605,26 +552,21 @@ export const Settings: React.FC = () => {
                                 </p>
                             )}
                             <p className="mt-2 text-xs text-slate-400 leading-relaxed">
-                                Este é o campo principal da lista de chaves. O painel de teste abaixo usa a <strong className="text-slate-200">mesma lista</strong> ({apiKeys.length} chave(s) agora) — colar lá adiciona aqui, e vice-versa.
-                                <br />As chaves são ofuscadas com AES-GCM antes de serem salvas neste navegador — isso NÃO é segurança real: a chave de criptografia fica no mesmo localStorage, então qualquer script malicioso na página (XSS) ou extensão maliciosa pode lê-las. A proteção de verdade é a cópia na nuvem (via Edge Function, só o servidor lê). Não use este navegador em máquina compartilhada.
-                                <br/>Obtenha em <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-orange-300 hover:underline">Google AI Studio</a>.
+                                <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-orange-300 hover:underline">Google AI Studio</a>
                             </p>
                         </div>
                     </div>
                 </section>
 
-                <div id="settings-automacao" className="scroll-mt-24">
-                    <AutomationTestPanel onAddKey={addKey} savedKeys={apiKeys} />
-                </div>
 
                 {/* PEXELS CONFIGURATION */}
                 <section id="settings-pexels" className="scroll-mt-24 bg-slate-900/40 border border-slate-800 rounded-2xl overflow-hidden">
                     <div className="p-6 border-b border-slate-800 bg-slate-900/60">
                         <h2 className="text-lg font-bold text-white flex items-center gap-2">
                             <Activity aria-hidden="true" className="w-5 h-5 text-emerald-400" />
-                            Configuração Pexels API (Banco de Vídeos)
+                            Pexels
                         </h2>
-                        <p className="text-sm text-slate-300 mt-1">Banco de vídeos e imagens de estoque para os visuais. <strong className="text-slate-100">Só grava no botão Salvar</strong> (barra fixa no fim da tela).</p>
+                        <p className="text-sm text-muted-foreground">{copy.pexels}</p>
                     </div>
                     
                     <div className="p-6 space-y-4">
@@ -649,7 +591,7 @@ export const Settings: React.FC = () => {
                             </div>
                             <p role="status" className="mt-2 text-xs text-slate-300">
                                 {pexelsKey.trim() !== savedPexelsKey
-                                    ? 'Alteração ainda não salva — clique em Salvar na barra fixa.'
+                            ? copy.pending
                                     : savedPexelsKey
                                         ? 'Chave salva (não verificada — ainda não há teste automático para a Pexels).'
                                         : 'Nenhuma chave Pexels salva.'}
@@ -659,29 +601,20 @@ export const Settings: React.FC = () => {
                                 <br/>Obtenha em <a href="https://www.pexels.com/api/new/" target="_blank" rel="noreferrer" className="text-emerald-300 hover:underline">Pexels API</a>.
                             </p>
                         </div>
+                       {saveControl}
                     </div>
                 </section>
-
-                {/* ACCOUNT INTEGRATION */}
-                <section id="settings-conta" className="scroll-mt-24 bg-slate-900/40 border border-slate-800 rounded-2xl overflow-hidden">
-                    <div className="p-6 border-b border-slate-800 bg-slate-900/60 flex justify-between items-center">
-                        <div>
-                        <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                            <User aria-hidden="true" className="w-5 h-5 text-orange-400" />
-                            Integração Conta Google
-                        </h2>
-                        <p className="text-sm text-slate-300 mt-1">Login do app e vínculo com o canal do YouTube, nesta ordem. <strong className="text-slate-100">O Client ID só grava no botão Salvar</strong>; entrar, sair e desconectar agem na hora.</p>
-                        </div>
-                    </div>
-                    
-                    <div className="p-6 space-y-6">
+              </>}
+              {tab === 'advanced' && <section className="ds-panel">
+                <Link className="action-link" to="/automation?tab=diagnostics">{strings.automation.diagnostics}</Link>
                          <div className="p-5 bg-yellow-900/10 border border-yellow-700/30 rounded-xl mb-4 space-y-4">
                             <div>
                                 <label htmlFor="settings-google-client-id" className="block text-xs font-bold text-yellow-400 uppercase tracking-wider mb-2">
-                                    1. Google Client ID (Obrigatório)
+                                {strings.login.clientIdLabel}
                                 </label>
                                 <input
-                                    id="settings-google-client-id"
+                                id="settings-google-client-id"
+                                readOnly={!!import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim()}
                                     type="text"
                                     autoComplete="off"
                                     spellCheck={false}
@@ -694,7 +627,7 @@ export const Settings: React.FC = () => {
 
                             <div className="bg-slate-950 p-4 rounded-lg border border-yellow-500/20">
                                 <label htmlFor="settings-js-origin" className="block text-xs font-bold text-orange-300 uppercase tracking-wider mb-2 flex items-center gap-2">
-                                    <AlertTriangle aria-hidden="true" className="w-4 h-4" /> 2. Origem Javascript (Correção Erro 400)
+                                <AlertTriangle aria-hidden="true" className="w-4 h-4" /> {copy.origin}
                                 </label>
                                 <div className="flex gap-2">
                                     <input
@@ -704,7 +637,7 @@ export const Settings: React.FC = () => {
                                         value={currentOrigin}
                                         className="block w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-900 text-green-400 font-bold text-sm font-mono"
                                     />
-                                    <button type="button" onClick={copyOrigin} className="min-h-[44px] px-4 bg-orange-600 hover:bg-orange-500 text-white rounded-lg font-bold flex items-center gap-2"><Copy aria-hidden="true" className="w-4 h-4" /> Copiar</button>
+                                    <button type="button" onClick={copyOrigin} className="min-h-[44px] px-4 bg-brand hover:bg-orange-400 text-brand-foreground rounded-lg font-bold flex items-center gap-2"><Copy aria-hidden="true" className="w-4 h-4" /> Copiar</button>
                                 </div>
                                 {copyFeedback && <p role="status" aria-live="polite" className="mt-3 text-sm text-slate-200">{copyFeedback}</p>}
                                 <div className="mt-3 flex items-center gap-2">
@@ -712,13 +645,10 @@ export const Settings: React.FC = () => {
                                 </div>
                             </div>
                         </div>
-
-                        {!clientIdInput.trim() && (
-                            <p role="status" className="mb-4 text-sm text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
-                                Login e canal estão bloqueados porque o Client ID (passo 1, acima) está vazio. Preencha o Client ID para liberar esta parte — os botões abaixo ficam desativados até lá.
-                            </p>
-                        )}
-                        <div aria-disabled={!clientIdInput.trim()} className={`transition-opacity duration-300 ${!clientIdInput.trim() ? 'opacity-50 pointer-events-none' : 'opacity-100'}`}>
+                {saveControl}
+              </section>}
+              {tab === 'account' && <section className="ds-panel" id="settings-conta">
+                <p className="text-sm text-muted-foreground">{copy.owner}</p>
                             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 p-4 rounded-xl border border-slate-800 bg-slate-950/50 relative overflow-hidden mb-6">
                                 {user ? (
                                     <>
@@ -731,7 +661,7 @@ export const Settings: React.FC = () => {
                                                 <p className="text-sm text-slate-400">{user.email}</p>
                                             </div>
                                         </div>
-                                        <button type="button" onClick={logout} disabled={!clientIdInput.trim()} className="z-10 min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-red-500/10 text-red-300 border border-red-500/20 hover:bg-red-500/20 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"><LogOut className="w-4 h-4" /> Sair</button>
+                                        <button type="button" onClick={logout} className="z-10 min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-red-500/10 text-red-300 border border-red-500/20 hover:bg-red-500/20 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"><LogOut className="w-4 h-4" /> Sair</button>
                                     </>
                                 ) : (
                                     <p className="text-sm text-slate-400">
@@ -740,79 +670,7 @@ export const Settings: React.FC = () => {
                                 )}
                             </div>
 
-                            {user && (
-                                <div className="pt-6 border-t border-slate-800">
-                                    <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2"><Youtube className="w-4 h-4" /> Passo 3: Canal YouTube</h3>
-                                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 p-4 rounded-xl border border-slate-800 bg-slate-950/50">
-                                        {youtubeChannel ? (
-                                            <>
-                                                <div className="flex items-center gap-4">
-                                                    <div className="w-12 h-12 bg-red-600 rounded-lg flex items-center justify-center shadow-lg"><Youtube className="w-6 h-6 text-white" /></div>
-                                                    <div>
-                                                        <h3 className="font-bold text-white text-lg">{youtubeChannel.title}</h3>
-                                                        <div className="text-sm text-slate-400 text-green-400 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> Conectado</div>
-                                                        <p className="text-xs text-slate-500 mt-1 max-w-md">Último canal conectado neste navegador. Cada projeto usa o canal conectado nele.</p>
-                                                    </div>
-                                                </div>
-                                                {confirmDisconnect ? (
-                                                    <span className="flex flex-wrap items-center gap-2">
-                                                        <span className="text-xs text-red-300">Desconectar o canal? Vídeos agendados podem não postar até reconectar.</span>
-                                                        <button type="button" onClick={() => { setConfirmDisconnect(false); disconnectYoutube(); }} disabled={!clientIdInput.trim()} className="min-h-[44px] px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-bold disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300">Desconectar</button>
-                                                        <button type="button" onClick={() => setConfirmDisconnect(false)} className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-600 bg-slate-800 text-slate-200 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">Cancelar</button>
-                                                    </span>
-                                                ) : (
-                                                    <button type="button" onClick={() => setConfirmDisconnect(true)} disabled={!clientIdInput.trim()} className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-sm border border-slate-700 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">Desconectar</button>
-                                                )}
-                                            </>
-                                        ) : (
-                                            <>
-                                                <div className="flex items-center gap-4"><div className="w-12 h-12 bg-slate-800 rounded-lg flex items-center justify-center border border-slate-700"><Link2 className="w-6 h-6 text-slate-400" /></div><div><h3 className="font-bold text-white text-lg">Sem Canal</h3><p className="text-sm text-slate-400">Vincule para upload automático.</p></div></div>
-                                                <span className="flex flex-col gap-1">
-                                                    <Link to="/projects" aria-disabled={!clientIdInput.trim()} tabIndex={clientIdInput.trim() ? undefined : -1} className="min-h-[44px] px-5 py-2.5 bg-red-600 hover:bg-red-500 text-white rounded-lg text-sm font-bold shadow-lg flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"><Youtube aria-hidden="true" className="w-4 h-4" /> Abrir projetos para conectar</Link>
-                                                    <span className="text-xs text-slate-400">A conexão é feita na aba de configurações de cada projeto, para cada canal usar a autorização certa.</span>
-                                                </span>
-                                            </>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </section>
-
-                <div id="settings-agentes" className="scroll-mt-24">
-                    <LocalAgentsPanel />
-                </div>
-
-                <div className="sticky bottom-4 z-20 flex flex-col gap-3 pt-4 pb-4 bg-slate-950/85 backdrop-blur-md border border-slate-800 rounded-2xl px-4">
-                    {saveFeedback && (
-                        <p role={saveFeedback.ok ? 'status' : 'alert'} aria-live="polite" className={`text-sm rounded-lg p-3 border ${saveFeedback.ok ? 'text-emerald-200 bg-emerald-500/10 border-emerald-500/30' : 'text-red-200 bg-red-500/10 border-red-500/30'}`}>
-                            {saveFeedback.text}{' '}
-                            {!saveFeedback.ok && <a href="#settings-gemini" className="underline font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded">Ir para a seção de chaves</a>}
-                        </p>
-                    )}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <p role="status" aria-live="polite" className="text-sm text-slate-200">
-                        {isSaving
-                            ? 'Salvando e sincronizando…'
-                            : saveSuccess
-                                ? 'Salvo.'
-                                : dirtyItems.length > 0
-                                    ? `Alterações não salvas: ${dirtyItems.join('; ')}. Clique em Salvar para gravar.`
-                                    : 'Nada para salvar aqui — chave Gemini e agentes salvam na hora, nas próprias seções.'}
-                    </p>
-                    <button
-                        type="button"
-                        onClick={handleSave}
-                        disabled={isSaving}
-                        className={`min-h-[48px] justify-center flex items-center gap-2 text-white px-8 py-3 rounded-xl font-bold shadow-lg transition-all disabled:opacity-70 active:scale-95 ${saveSuccess ? 'bg-green-600 hover:bg-green-500' : 'bg-orange-600 hover:bg-orange-500'}`}
-                    >
-                        {isSaving ? <RefreshCw aria-hidden="true" className="w-5 h-5 animate-spin" /> : saveSuccess ? <CheckCircle aria-hidden="true" className="w-5 h-5" /> : <Save aria-hidden="true" className="w-5 h-5" />}
-                        {isSaving ? 'Salvando...' : saveSuccess ? 'Salvo!' : confirmClientIdSave ? 'Salvar mesmo assim' : dirtyItems.length > 0 ? 'Salvar alterações' : 'Salvar'}
-                    </button>
-                    </div>
-                </div>
-            </div>
-        </div>
+              </section>}
+      </div>
     );
 };

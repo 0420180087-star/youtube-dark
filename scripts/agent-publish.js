@@ -273,7 +273,7 @@ async function publishOne(job) {
     const metadata = video.videoMetadata
       || job.payload?.video?.video_metadata
       || fallbackMetadata(video, data);
-    const uploaded = await uploadVideoFile(accessToken, localVideo, metadata);
+    const uploaded = await uploadVideoFile(accessToken, localVideo, metadata, data.youtubeChannelData?.id);
     if (thumbnailBase64) {
       await uploadThumbnail(accessToken, uploaded.videoId, thumbnailBase64);
     }

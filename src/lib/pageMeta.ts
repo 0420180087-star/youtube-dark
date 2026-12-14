@@ -10,6 +10,7 @@ import { strings } from './strings';
 export const getPageTitle = (pathname: string): string => {
   if (pathname === '/') return strings.pages.home;
   if (pathname === '/projects') return strings.pages.projects;
+  if (pathname === '/automation') return strings.pages.automation;
   if (pathname === '/scheduler') return strings.pages.scheduler;
   if (pathname === '/settings') return strings.pages.settings;
   if (pathname === '/oauth/callback') return strings.pages.oauth;

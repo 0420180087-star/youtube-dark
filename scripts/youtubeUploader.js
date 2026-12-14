@@ -31,13 +31,26 @@ export async function refreshAccessToken(clientId, clientSecret, refreshToken) {
     }),
   });
   const data = await res.json();
-  if (!data.access_token) throw new Error(`Falha ao renovar token: ${JSON.stringify(data)}`);
+  if (!data.access_token) throw new Error('Falha ao renovar a autorização do YouTube.');
   return data.access_token;
 }
 
 
 // Faz upload do vídeo para o YouTube (resumable upload)
-export async function uploadVideoFile(accessToken, videoPath, metadata) {
+export async function verifyUploadChannel(accessToken, channelId) {
+  if (!channelId) throw new Error('Destino desconhecido. Reconecte o canal deste projeto.');
+  const res = await fetch('https://www.googleapis.com/youtube/v3/channels?part=id&mine=true', {
+    headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`Não foi possível confirmar o canal do projeto (HTTP ${res.status}).`);
+  const { items } = await res.json();
+  if (items?.length !== 1 || items[0].id !== channelId) {
+    throw new Error('O canal autorizado não corresponde ao destino. Reconecte o canal do projeto.');
+  }
+}
+
+export async function uploadVideoFile(accessToken, videoPath, metadata, channelId) {
+  await verifyUploadChannel(accessToken, channelId);
   const fileSize = fs.statSync(videoPath).size;
   console.log(`  📤 Iniciando upload — ${(fileSize / 1024 / 1024).toFixed(1)}MB`);
 

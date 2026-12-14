@@ -508,12 +508,8 @@ export async function stepUploadToYouTube(
 }
 
 async function resolveYoutubeAccessToken(callbacks: PipelineCallbacks): Promise<string | null> {
-  // Upload is the only step that truly needs YouTube. Always try a project-scoped
-  // refresh first so long-running creation pipelines do not reuse an expired
-  // access token captured at startup. Fall back to the cached token only if the
-  // refresh path is unavailable.
-  const refreshed = await callbacks.refreshYoutubeAccessToken?.();
-  if (refreshed) return refreshed;
+  // Falha fechada: nunca substituir a autorização do projeto por outro token.
+  if (callbacks.refreshYoutubeAccessToken) return callbacks.refreshYoutubeAccessToken();
   return callbacks.getYoutubeAccessToken?.() || callbacks.youtubeAccessToken || null;
 }
 

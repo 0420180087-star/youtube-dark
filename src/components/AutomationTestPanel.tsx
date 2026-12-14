@@ -1,3 +1,4 @@
+import { strings } from '../lib/strings';
 /**
  * AutomationTestPanel — "cola a chave e vê a automação funcionando".
  *
@@ -8,17 +9,10 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  Activity, AlertTriangle, ArrowDown, ArrowUp, Bot, CheckCircle2, Clock, Github, Key, Loader2,
-  Play, RefreshCw, Shield, Terminal, Trash2, XCircle, Zap,
-} from 'lucide-react';
-import {
-  getUserSettings, saveGithubDispatch, dispatchAutomationNow, saveHermesKey, clearHermesKey,
-  saveOpencodeKey, clearOpencodeKey, saveAgentPriority, getHermesModels, saveHermesModel,
-  type AgentKind, type HermesModelSource,
-} from '../services/userDataService';
+import { Activity, AlertTriangle, ArrowDown, ArrowUp, Bot, CheckCircle2, Github, Loader2, Play, RefreshCw, Shield, Terminal, Trash2, XCircle, Zap } from 'lucide-react';
+import { getUserSettings, saveGithubDispatch, dispatchAutomationNow, saveHermesKey, clearHermesKey, saveOpencodeKey, clearOpencodeKey, saveAgentPriority, getHermesModels, saveHermesModel, type AgentKind, type HermesModelSource } from '../services/userDataService';
 import { isProjectDataConfigured, getCloudHeartbeat, getCloudAutomationStatus } from '../services/projectDataService';
-import { formatDateTime, formatTime } from '../lib/datetime';
+import { formatDateTime } from '../lib/datetime';
 
 const DEFAULT_REPO = '0420180087-star/youtube-dark';
 const AGENT_META: Record<AgentKind, { label: string; hint: string }> = {
@@ -45,14 +39,6 @@ interface AutoStatus {
   loadedAt: string;
 }
 
-interface Props {
-  /** Adiciona a chave à lista do Settings (criptografa + sincroniza na nuvem). */
-  onAddKey: (key: string) => Promise<void>;
-  savedKeys: string[];
-}
-
-const maskKey = (k: string) => (k.length > 8 ? `••••${k.slice(-4)}` : k);
-
 const friendlyGoogleError = (status: number | undefined, message: string): string => {
   if (status === 401 || status === 403) return 'Chave inválida ou sem permissão — o Google recusou esta chave.';
   if (status === 429) return 'Limite por minuto (RPM) atingido — a chave funciona, mas está sobrecarregada agora.';
@@ -62,11 +48,90 @@ const friendlyGoogleError = (status: number | undefined, message: string): strin
   return message;
 };
 
-export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) => {
-  const [keyInput, setKeyInput] = useState('');
-  const [savingKey, setSavingKey] = useState(false);
-  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
+export function GeminiTest({ apiKey }: { apiKey: string }) {
   const [test, setTest] = useState<KeyTest>({ state: 'idle' });
+  const handleTestKey = async () => {
+    const key = apiKey.trim();
+    if (!key) {
+      setTest({ state: 'fail', message: 'Nenhuma chave para testar. Cole uma acima.' });
+      return;
+    }
+    setTest({ state: 'running' });
+    const started = performance.now();
+    let last: KeyTest = { state: 'fail', message: 'Falha desconhecida.' };
+
+    for (const model of TEST_MODELS) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: 'POST',
+            // SECURITY (revisão 2026-12-08): a chave vai no cabeçalho
+            // x-goog-api-key, nunca na query string (?key=...), onde ela
+            // vazava para logs, histórico e Referer.
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: 'Responda apenas: OK' }] }],
+              generationConfig: { maxOutputTokens: 8, temperature: 0 },
+            }),
+            signal: AbortSignal.timeout(45_000),
+          },
+        );
+        const ms = Math.round(performance.now() - started);
+        const body: any = await res.json().catch(() => ({}));
+        if (res.ok) {
+          const text = body?.candidates?.[0]?.content?.parts?.[0]?.text || '(vazio)';
+          setTest({ state: 'ok', model, ms, text: String(text).trim().slice(0, 120) });
+          return;
+        }
+        const raw = String(body?.error?.message || `HTTP ${res.status}`);
+        last = { state: 'fail', model, ms, status: res.status, message: friendlyGoogleError(res.status, raw) };
+        // 404/400 = modelo errado; tenta o próximo. 401/429/503 = chave/limite; para.
+        if (res.status !== 404 && res.status !== 400) break;
+      } catch (e: any) {
+        const ms = Math.round(performance.now() - started);
+        const raw = e?.name === 'TimeoutError' ? 'Sem resposta em 45s' : String(e?.message || e);
+        last = { state: 'fail', model, ms, message: friendlyGoogleError(undefined, raw) };
+      }
+    }
+    setTest(last);
+  };
+  return <div className="min-w-0">
+              <button
+                type="button"
+                onClick={handleTestKey}
+                disabled={test.state === 'running'}
+                className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700 font-medium disabled:opacity-50 flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              >
+                {test.state === 'running' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />} Testar
+              </button>
+          {test.state !== 'idle' && (
+            <div role={test.state === 'fail' ? 'alert' : 'status'} aria-live="polite" className={`mt-3 text-sm rounded-lg p-3 border ${test.state === 'running'
+              ? 'text-slate-300 bg-slate-800/50 border-slate-700'
+              : test.state === 'ok'
+                ? 'text-emerald-200 bg-emerald-500/10 border-emerald-500/30'
+                : 'text-red-200 bg-red-500/10 border-red-500/30'}`}>
+              {test.state === 'running' ? (
+                <span className="flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Testando a chave no Google...</span>
+              ) : test.state === 'ok' ? (
+                <div className="space-y-1">
+                  <p className="flex items-center gap-2 font-medium"><CheckCircle2 className="w-3.5 h-3.5" /> Chave válida — resposta em {test.ms} ms</p>
+                  <p className="text-slate-300">Modelo: <span className="font-mono">{test.model}</span> · Resposta: “{test.text}”</p>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <p className="flex items-center gap-2 font-medium"><XCircle className="w-3.5 h-3.5" /> A chave não respondeu</p>
+                  <p>{test.message}</p>
+                  {test.status && <p className="text-slate-300">HTTP {test.status} · modelo {test.model} · {test.ms} ms</p>}
+                </div>
+              )}
+            </div>
+          )}
+  </div>;
+}
+
+export function AutomationTestPanel({ section }: { section: 'diagnostics' | 'agents' | 'github' }) {
+
 
   const [status, setStatus] = useState<AutoStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
@@ -159,79 +224,11 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
   }, []);
 
   useEffect(() => {
-    refreshStatus();
-    loadGithubConfig();
-    loadHermesCatalog();
-  }, [refreshStatus, loadGithubConfig, loadHermesCatalog]);
+    if (section === 'diagnostics') refreshStatus();
+    else loadGithubConfig();
+    if (section === 'agents') loadHermesCatalog();
+  }, [section, refreshStatus, loadGithubConfig, loadHermesCatalog]);
 
-  // ── Chave Gemini ──────────────────────────────────────────────────────────
-  const handleSaveKey = async () => {
-    const key = keyInput.trim();
-    if (!key) {
-      setSaveMsg({ ok: false, text: 'Cole a chave antes de salvar.' });
-      return;
-    }
-    setSavingKey(true);
-    setSaveMsg(null);
-    try {
-      await onAddKey(key);
-      const s = await getUserSettings();
-      const count = Array.isArray(s.gemini_api_keys) ? s.gemini_api_keys.length : savedKeys.length + 1;
-      setSaveMsg({ ok: true, text: `Chave adicionada. A automação vê ${count} chave(s) na nuvem para ${s.email || 'sua conta'}.` });
-      setKeyInput('');
-    } catch (e: any) {
-      setSaveMsg({ ok: false, text: String(e?.message || e) });
-    } finally {
-      setSavingKey(false);
-    }
-  };
-
-  const handleTestKey = async () => {
-    const key = keyInput.trim() || savedKeys[savedKeys.length - 1] || '';
-    if (!key) {
-      setTest({ state: 'fail', message: 'Nenhuma chave para testar. Cole uma acima.' });
-      return;
-    }
-    setTest({ state: 'running' });
-    const started = performance.now();
-    let last: KeyTest = { state: 'fail', message: 'Falha desconhecida.' };
-
-    for (const model of TEST_MODELS) {
-      try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-          {
-            method: 'POST',
-            // SECURITY (revisão 2026-12-08): a chave vai no cabeçalho
-            // x-goog-api-key, nunca na query string (?key=...), onde ela
-            // vazava para logs, histórico e Referer.
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: 'Responda apenas: OK' }] }],
-              generationConfig: { maxOutputTokens: 8, temperature: 0 },
-            }),
-            signal: AbortSignal.timeout(45_000),
-          },
-        );
-        const ms = Math.round(performance.now() - started);
-        const body: any = await res.json().catch(() => ({}));
-        if (res.ok) {
-          const text = body?.candidates?.[0]?.content?.parts?.[0]?.text || '(vazio)';
-          setTest({ state: 'ok', model, ms, text: String(text).trim().slice(0, 120) });
-          return;
-        }
-        const raw = String(body?.error?.message || `HTTP ${res.status}`);
-        last = { state: 'fail', model, ms, status: res.status, message: friendlyGoogleError(res.status, raw) };
-        // 404/400 = modelo errado; tenta o próximo. 401/429/503 = chave/limite; para.
-        if (res.status !== 404 && res.status !== 400) break;
-      } catch (e: any) {
-        const ms = Math.round(performance.now() - started);
-        const raw = e?.name === 'TimeoutError' ? 'Sem resposta em 45s' : String(e?.message || e);
-        last = { state: 'fail', model, ms, message: friendlyGoogleError(undefined, raw) };
-      }
-    }
-    setTest(last);
-  };
 
   // ── Vigia automático ──────────────────────────────────────────────────────
   const handleSaveGithub = async () => {
@@ -247,7 +244,7 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
       setGhHasToken(true);
       setGhMasked(`••••${token.slice(-4)}`);
       setGhTokenInput('');
-      setGhMsg({ ok: true, text: `Token salvo para ${r.repo}. O vigia do Supabase dispara a automação a cada 10 minutos.` });
+      setGhMsg({ ok: true, text: `Token salvo para ${r.repo}. Configuração atualizada.` });
     } catch (e: any) {
       setGhMsg({ ok: false, text: String(e?.message || e) });
     } finally {
@@ -426,98 +423,8 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
   );
 
   return (
-    <section className="bg-slate-900/40 border border-slate-800 rounded-2xl overflow-hidden">
-      <div className="p-6 border-b border-slate-800 bg-slate-900/60">
-        <h2 className="text-lg font-bold text-white flex items-center gap-2">
-          <Zap aria-hidden="true" className="w-5 h-5 text-orange-400" />
-          Testar a chave e ver a automação
-        </h2>
-        <p className="text-sm text-slate-300 mt-1">
-          Aqui você testa se uma chave Gemini funciona e vê se a automação está viva.
-          É a <strong className="text-slate-100">mesma lista de chaves</strong> da seção acima ({savedKeys.length} chave(s) agora) —
-          colar aqui adiciona lá. Cada botão desta seção salva na hora, sem usar o botão Salvar do fim da tela.
-        </p>
-      </div>
-
-      <div className="p-6 space-y-6">
-        {/* 1. Chave */}
-        <div>
-          <label htmlFor="automation-gemini-key" className="block text-sm font-medium text-slate-200 mb-2">
-            Chave Gemini para testar ou adicionar à lista acima
-          </label>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Key className="h-4 w-4 text-slate-400" />
-              </div>
-              <input
-                id="automation-gemini-key"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                aria-describedby="automation-gemini-key-help"
-                value={keyInput}
-                onChange={(e) => setKeyInput(e.target.value)}
-                placeholder="Cole aqui a chave (AIza...) e clique em Salvar ou Testar"
-                className="block w-full min-h-[44px] pl-10 pr-3 py-2.5 border border-slate-700 rounded-lg leading-5 bg-slate-950 text-slate-300 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 sm:text-sm font-mono"
-              />
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={handleSaveKey}
-                disabled={savingKey || !keyInput.trim()}
-                className="min-h-[44px] px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white rounded-lg font-medium disabled:opacity-50 flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-              >
-                {savingKey ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />} Salvar
-              </button>
-              <button
-                type="button"
-                onClick={handleTestKey}
-                disabled={test.state === 'running'}
-                className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700 font-medium disabled:opacity-50 flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-              >
-                {test.state === 'running' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />} Testar
-              </button>
-            </div>
-          </div>
-
-          <p id="automation-gemini-key-help" className="mt-2 text-xs text-slate-400">
-            “Salvar” adiciona à mesma lista da seção de chaves acima. “Testar” só verifica no Google e não salva nada — sem colar nada, testa a última chave da lista.
-          </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-            <span>{savedKeys.length} chave(s) na lista acima (neste navegador)</span>
-            {savedKeys.length > 0 && <span className="font-mono text-slate-400">última {maskKey(savedKeys[savedKeys.length - 1])}</span>}
-          </div>
-
-          {feedback(saveMsg)}
-
-          {test.state !== 'idle' && (
-            <div role={test.state === 'fail' ? 'alert' : 'status'} aria-live="polite" className={`mt-3 text-sm rounded-lg p-3 border ${test.state === 'running'
-              ? 'text-slate-300 bg-slate-800/50 border-slate-700'
-              : test.state === 'ok'
-                ? 'text-emerald-200 bg-emerald-500/10 border-emerald-500/30'
-                : 'text-red-200 bg-red-500/10 border-red-500/30'}`}>
-              {test.state === 'running' ? (
-                <span className="flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Testando a chave no Google...</span>
-              ) : test.state === 'ok' ? (
-                <div className="space-y-1">
-                  <p className="flex items-center gap-2 font-medium"><CheckCircle2 className="w-3.5 h-3.5" /> Chave válida — resposta em {test.ms} ms</p>
-                  <p className="text-slate-300">Modelo: <span className="font-mono">{test.model}</span> · Resposta: “{test.text}”</p>
-                </div>
-              ) : (
-                <div className="space-y-1">
-                  <p className="flex items-center gap-2 font-medium"><XCircle className="w-3.5 h-3.5" /> A chave não respondeu</p>
-                  <p>{test.message}</p>
-                  {test.status && <p className="text-slate-300">HTTP {test.status} · modelo {test.model} · {test.ms} ms</p>}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 2. Estado da automação */}
-        <div className="pt-5 border-t border-slate-800">
+    <section className="ds-panel">
+      {section === 'diagnostics' && <div>
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
               <Activity aria-hidden="true" className="w-4 h-4 text-emerald-400" /> Como está a automação agora
@@ -567,7 +474,7 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
           <p className="mt-3 text-xs text-slate-400">
             Como ler o sinal: até 20 minutos = viva; de 21 a 90 minutos = atenção; mais de 90 minutos ou nunca = provavelmente parada.
             {status?.loadedAt ? ` Verificado em ${formatDateTime(status.loadedAt)}.` : ' Clique em Atualizar para verificar.'}
-            {hbState !== 'ok' && ' Se estiver parada, confira o vigia automático abaixo e dispare uma execução.'}
+            {hbState !== 'ok' && ' Confira o vigia automático na Visão geral.'}
           </p>
 
           {status?.video?.lastError && (
@@ -576,29 +483,17 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
             </p>
           )}
 
-          <div className="mt-3 space-y-1">
-            {(status?.logs || []).map((l, i) => (
-              <div key={i} className="flex items-start gap-2 text-xs text-slate-300">
-                <Clock aria-hidden="true" className="w-3.5 h-3.5 mt-0.5 text-slate-400 shrink-0" />
-                <span className="text-slate-400 font-mono shrink-0">{formatTime(l.created_at)}</span>
-                <span className="text-slate-400 shrink-0">{l.step}</span>
-                <span className="break-words">{l.message}</span>
-              </div>
-            ))}
-            {!status?.logs?.length && <p className="text-xs text-slate-400">Sem registros ainda.</p>}
-          </div>
-        </div>
-
-        {/* 3. Vigia automático */}
-        <div className="pt-5 border-t border-slate-800">
+        </div>}
+        {section === 'github' && <div>
           <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2 mb-1">
             <Github aria-hidden="true" className="w-4 h-4 text-slate-300" /> Vigia automático
           </h3>
           <p className="text-xs text-slate-400 mb-3">
-            É ele que acorda a automação a cada 10 minutos para gerar e postar os vídeos no horário.
-            Sem o token do GitHub salvo aqui, a automação só roda quando você dispara manualmente.
+            {strings.automation.cloudHint}
           </p>
 
+          <details>
+            <summary className="cursor-pointer text-sm py-3">{strings.automation.configure}</summary>
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
             <div>
               <label htmlFor="automation-github-repo" className="block text-xs font-medium text-slate-300 mb-1">Repositório no GitHub</label>
@@ -637,33 +532,36 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
             </button>
           </div>
 
+          </details>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {chip(ghHasToken ? 'ok' : 'warn', ghHasToken ? `token salvo ${ghMasked || ''}` : 'sem token do GitHub')}
             {confirmDispatch ? (
               <>
                 <span className="text-xs text-amber-200">Disparar agora roda a automação fora do horário (gera/poste o que estiver pendente).</span>
-                <button type="button" onClick={handleDispatchNow} disabled={dispatching} className="text-sm min-h-[44px] px-3 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold disabled:opacity-50 flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">
+                <button type="button" onClick={handleDispatchNow} disabled={dispatching} className="text-sm min-h-[44px] px-3 py-2 rounded-lg bg-brand hover:bg-orange-400 text-brand-foreground font-bold disabled:opacity-50 flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300">
                   {dispatching ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <Play aria-hidden="true" className="w-4 h-4" />} Confirmar disparo
                 </button>
                 <button type="button" onClick={() => setConfirmDispatch(false)} className="text-sm min-h-[44px] px-3 py-2 rounded-lg border border-slate-600 bg-slate-800 text-slate-200 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">Cancelar</button>
               </>
             ) : (
               <button type="button" onClick={() => setConfirmDispatch(true)} disabled={dispatching} className="text-sm min-h-[44px] px-3 py-2 rounded-lg border border-orange-500/40 bg-orange-500/10 text-orange-200 hover:bg-orange-500/20 disabled:opacity-50 flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
-                {dispatching ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <Play aria-hidden="true" className="w-4 h-4" />} Disparar execução agora
+                {dispatching ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <Play aria-hidden="true" className="w-4 h-4" />} Executar na nuvem
               </button>
             )}
           </div>
 
           {feedback(ghMsg)}
 
-          <p id="automation-github-token-help" className="mt-3 text-xs text-slate-400 leading-relaxed">
+          <details className="mt-3 text-sm text-muted-foreground"><summary className="cursor-pointer">{strings.automation.instructions}</summary>
+          <p id="automation-github-token-help" className="mt-2 leading-relaxed">
             Como criar o token: GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens →
             Only select repositories: <span className="font-mono">youtube-dark</span> → Permissions → Actions:
             <strong className="text-slate-300"> Read and write</strong> → Generate token.
           </p>
-        </div>
-
-        {/* 4. Hermes (API local) */}
+          </details>
+        </div>}
+        {section === 'agents' && <>
+        <details><summary className="cursor-pointer font-semibold py-3">Hermes</summary>
         <div className="pt-5 border-t border-slate-800">
           <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2 mb-1">
             <Bot aria-hidden="true" className="w-4 h-4 text-slate-300" /> Hermes (agente no seu computador)
@@ -804,7 +702,8 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
           </details>
         </div>
 
-        {/* 5. OpenCode (CLI local) */}
+        </details>
+        <details><summary className="cursor-pointer font-semibold py-3">OpenCode</summary>
         <div className="pt-5 border-t border-slate-800">
           <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2 mb-1">
             <Terminal aria-hidden="true" className="w-4 h-4 text-slate-300" /> OpenCode (agente no seu computador)
@@ -856,7 +755,7 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
           {feedback(ocMsg)}
         </div>
 
-        {/* 6. Ordem de prioridade dos agentes */}
+        </details>
         <div className="pt-5 border-t border-slate-800">
           <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2 mb-1">
             <Zap aria-hidden="true" className="w-4 h-4 text-slate-300" /> Ordem dos agentes
@@ -914,7 +813,7 @@ export const AutomationTestPanel: React.FC<Props> = ({ onAddKey, savedKeys }) =>
 
           {feedback(priorityMsg)}
         </div>
-      </div>
+      </>}
     </section>
   );
-};
+}

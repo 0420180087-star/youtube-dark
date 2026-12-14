@@ -25,13 +25,13 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
 }) => (
   <header
     className={cn(
-      'flex flex-col gap-4 rounded-2xl border border-border/70 bg-surface/60 p-5 backdrop-blur-sm sm:p-6 md:flex-row md:items-center md:justify-between',
+      'flex flex-wrap items-center justify-between gap-3',
       className,
     )}
   >
     <div className="flex items-start gap-3">
       {Icon && (
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-brand/20 bg-brand/10 text-brand">
+        <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand sm:flex">
           <Icon aria-hidden="true" className="h-6 w-6" />
         </span>
       )}
@@ -40,6 +40,6 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         {description && <p className="mt-1 text-sm text-muted-foreground md:text-base">{description}</p>}
       </div>
     </div>
-    {actions && <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row md:justify-end">{actions}</div>}
+    {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
   </header>
 );

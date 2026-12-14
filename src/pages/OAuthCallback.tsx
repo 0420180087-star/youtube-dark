@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
 import { useProjects } from '../context/ProjectContext';
 import { getFreshLoginToken } from '../services/userDataService';
-import { Loader2, CheckCircle, XCircle, RotateCcw, ArrowLeft, Copy } from 'lucide-react';
+import { Loader2, CheckCircle, XCircle, ArrowLeft, Copy } from 'lucide-react';
 
 /**
  * OAuthCallback — handles the YouTube Authorization Code Flow redirect.
@@ -17,10 +16,8 @@ import { Loader2, CheckCircle, XCircle, RotateCcw, ArrowLeft, Copy } from 'lucid
  *   1. Google redirects here with ?code=...&state=...
  *   2. We validate the state from sessionStorage (CSRF check)
  *   3. Exchange the code for tokens via the exchange-code Edge Function
- *   4. The edge function saves refresh_token to Supabase project_auth table
- *   5. We set the access_token in AuthContext (memory + localStorage)
- *   6. Fetch channel data and save to the target project
- *   7. Redirect back to the project hub
+ *   4. Save only verified channel metadata to the target project
+ *   5. Redirect back to the project hub
  *
  * Google Console setup (one-time):
  *   Add to Authorized redirect URIs:
@@ -29,8 +26,10 @@ import { Loader2, CheckCircle, XCircle, RotateCcw, ArrowLeft, Copy } from 'lucid
  */
 export const OAuthCallback: React.FC = () => {
   const navigate = useNavigate();
-  const { setYoutubeToken, setYoutubeChannelData } = useAuth();
-  const { updateProject } = useProjects();
+  const { updateProject, projectsReady, getProject } = useProjects();
+  const started = React.useRef(false);
+  const redirect = React.useRef<number>();
+  useEffect(() => () => window.clearTimeout(redirect.current), []);
 
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [message, setMessage] = useState('Conectando ao YouTube...');
@@ -49,8 +48,6 @@ export const OAuthCallback: React.FC = () => {
   // Só LÊ o projeto alvo (sem consumir a sessão) para oferecer a volta certa.
   const readTargetProjectId = (): string | null => {
     try {
-      const fromTarget = sessionStorage.getItem('yt_oauth_target_project');
-      if (fromTarget && fromTarget !== 'default') return fromTarget;
       const raw = sessionStorage.getItem('yt_oauth_pending');
       const parsed = raw ? JSON.parse(raw) : null;
       return parsed?.projectId && parsed.projectId !== 'default' ? parsed.projectId : null;
@@ -69,6 +66,9 @@ export const OAuthCallback: React.FC = () => {
   };
 
   useEffect(() => {
+    // Não deixar a leitura inicial da nuvem sobrescrever a nova conexão.
+    if (!projectsReady || started.current) return;
+    started.current = true;
     const handle = async () => {
       const urlParams = new URLSearchParams(window.location.search);
       const code = urlParams.get('code');
@@ -77,7 +77,7 @@ export const OAuthCallback: React.FC = () => {
       setTargetProjectId(readTargetProjectId());
 
       // Clean URL immediately so the code can't be replayed
-      window.history.replaceState({}, '', '/oauth/callback');
+      window.history.replaceState(window.history.state, '', window.location.pathname);
 
       if (errorParam) {
         fail(
@@ -127,6 +127,11 @@ export const OAuthCallback: React.FC = () => {
       }
 
       sessionStorage.removeItem('yt_oauth_pending');
+
+      if (!getProject(pending.projectId)) {
+        fail('O projeto não foi carregado. Volte a Projetos e confira a conexão antes de tentar novamente.');
+        return;
+      }
 
       // Prova de que quem está concluindo é a conta DONA do app. O canal pode
       // ser de outra conta Google; a troca do código exige essa prova para
@@ -247,37 +252,9 @@ export const OAuthCallback: React.FC = () => {
           throw new Error(diagnosis);
         }
 
-        // Save access_token into AuthContext + localStorage
-        await setYoutubeToken(data.access_token);
-        setMessage('Autorização confirmada. Buscando os dados do canal...');
-
-        let channelData = data.channel;
-        if (!channelData?.id) {
-          const chRes = await fetch(
-            'https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true',
-            { headers: { Authorization: `Bearer ${data.access_token}` } }
-          );
-
-          if (!chRes.ok) throw new Error('Falha ao buscar dados do canal YouTube.');
-
-          const chData = await chRes.json();
-          const ch = chData.items?.[0];
-          if (!ch) throw new Error('Nenhum canal YouTube encontrado nesta conta.');
-
-          channelData = {
-            id: ch.id,
-            title: ch.snippet.title,
-            thumbnailUrl: ch.snippet.thumbnails?.default?.url || '',
-            subscriberCount: ch.statistics?.subscriberCount,
-          };
-        }
-
-        await setYoutubeChannelData(channelData);
-
-        // Save channel metadata into the target project
-        // The projectId was saved to sessionStorage before the redirect
-        const targetProjectId =
-          sessionStorage.getItem('yt_oauth_target_project') || pending.projectId;
+        const channelData = data.channel;
+        if (!channelData?.id) throw new Error('Não foi possível verificar o canal.');
+        const targetProjectId = pending.projectId;
         sessionStorage.removeItem('yt_oauth_target_project');
 
         if (targetProjectId && targetProjectId !== 'default') {
@@ -292,10 +269,10 @@ export const OAuthCallback: React.FC = () => {
 
         // Redirect back to the project (or home if no project)
         const redirectTo = targetProjectId && targetProjectId !== 'default'
-          ? `/project/${targetProjectId}`
+          ? `/project/${targetProjectId}?tab=settings&section=channel`
           : '/';
 
-        setTimeout(() => navigate(redirectTo), 2000);
+        redirect.current = window.setTimeout(() => navigate(redirectTo, { replace: true }), 2000);
       } catch (err: any) {
         console.error('[OAuthCallback] Error:', err);
         fail(
@@ -307,9 +284,9 @@ export const OAuthCallback: React.FC = () => {
 
     handle();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [projectsReady]);
 
-  const backTo = targetProjectId ? `/project/${targetProjectId}` : '/projects';
+  const backTo = targetProjectId ? `/project/${targetProjectId}?tab=settings&section=channel` : '/projects';
   const backLabel = targetProjectId ? 'Voltar ao projeto' : 'Voltar para os projetos';
 
   return (
@@ -363,18 +340,9 @@ export const OAuthCallback: React.FC = () => {
                   onClick={() => navigate(backTo)}
                   className="min-h-[48px] px-5 py-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
                 >
-                  <RotateCcw aria-hidden="true" className="w-4 h-4" />
-                  Tentar de novo no projeto
+                  {backLabel}
                 </button>
                 <div className="flex flex-col sm:flex-row gap-2">
-                  <button
-                    type="button"
-                    onClick={() => navigate(backTo)}
-                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-100 font-medium flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
-                  >
-                    <ArrowLeft aria-hidden="true" className="w-4 h-4" />
-                    {backLabel}
-                  </button>
                   <button
                     type="button"
                     onClick={copyDetails}

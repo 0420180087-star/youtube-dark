@@ -1812,7 +1812,7 @@ async function stepUploadYouTube(projectData, metadata, renderResult, thumbnailB
         throw new Error(
           needsReconnect
             ? 'YouTube refresh_token foi revogado pelo Google. Reconecte o canal no app.'
-            : `Falha ao renovar token: ${JSON.stringify(tokens)}`
+            : 'Falha ao renovar a autorização do YouTube.'
         );
       }
       accessToken = tokens.access_token;
@@ -1834,7 +1834,7 @@ async function stepUploadYouTube(projectData, metadata, renderResult, thumbnailB
       }
     }
 
-    const { videoUrl, videoId } = await uploadVideoFile(accessToken, renderResult.videoPath, metadata);
+    const { videoUrl, videoId } = await uploadVideoFile(accessToken, renderResult.videoPath, metadata, projectData.youtubeChannelData?.id);
 
     if (thumbnailBase64) {
       await uploadThumbnail(accessToken, videoId, thumbnailBase64);
@@ -2450,7 +2450,7 @@ async function checkYoutubeTokenHealth(projectId, userEmail) {
       const revoked = tokens.error === 'invalid_grant';
       const message = revoked
         ? 'Refresh token revogado pelo Google. Reconecte o canal no app (e publique o app OAuth no Google Cloud).'
-        : `Falha ao validar token: ${JSON.stringify(tokens).slice(0, 200)}`;
+        : 'Falha ao validar a autorização do YouTube.';
       await persist(revoked ? 'revoked' : 'unknown', message);
       return { ok: false, reason: revoked ? 'revoked' : 'unknown', message };
     }

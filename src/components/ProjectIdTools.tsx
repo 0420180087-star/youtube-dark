@@ -107,7 +107,7 @@ export const ForceRunPanel: React.FC<{ projectId: string; workflowUrl?: string |
         Execução forçada (GitHub Actions)
       </h2>
       <p className="text-sm text-slate-300">
-        O robô verifica os projetos a cada 15 minutos e só gera vídeo quando chega a hora programada. Para gerar um
+        O robô verifica os projetos periodicamente e só gera vídeo quando chega a hora programada. Para gerar um
         vídeo <strong className="text-slate-200">agora</strong> deste projeto, use o ID abaixo no workflow{' '}
         <em>Auto Post Video</em>. A execução forçada ignora a programação (Auto-generate e próximo horário).
       </p>

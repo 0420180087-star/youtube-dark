@@ -11,7 +11,7 @@ serve(async (req) => {
   }
 
   try {
-    const { project_id, user_email, client_id, google_token } = await req.json()
+    const { project_id, channel_id, user_email, google_token } = await req.json()
 
     if (!user_email) {
       return new Response(
@@ -45,7 +45,10 @@ serve(async (req) => {
     }
     const ownerEmail = gate.owner
 
-    const activeClientId = Deno.env.get('GOOGLE_CLIENT_ID') || client_id
+    if (!project_id || project_id === 'default' || !channel_id) {
+      return Response.json({ error: 'Projeto e canal obrigatórios.' }, { status: 400, headers: CORS })
+    }
+    const activeClientId = Deno.env.get('GOOGLE_CLIENT_ID')
     const activeClientSecret = Deno.env.get('YOUTUBE_CLIENT_SECRET') || Deno.env.get('GOOGLE_CLIENT_SECRET')
 
     if (!activeClientId || !activeClientSecret) {
@@ -61,43 +64,12 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     )
 
-    let data: any = null
-
-    const selectAuthRow = async (scopedProjectId?: string) => {
-      const baseSelect = 'project_id, user_email, youtube_refresh_token, youtube_access_token, token_expires_at, youtube_channel_id, youtube_channel_title'
-      let query = supabaseAdmin.from('project_auth').select(baseSelect).eq('user_email', ownerEmail)
-      if (scopedProjectId) query = query.eq('project_id', scopedProjectId)
-      else query = query.not('youtube_refresh_token', 'is', null).order('updated_at', { ascending: false }).limit(1)
-      let result = await query.maybeSingle()
-
-      if (result.error && (result.error.message || '').includes('youtube_channel')) {
-        let legacy = supabaseAdmin
-          .from('project_auth')
-          .select('project_id, user_email, youtube_refresh_token, youtube_access_token, token_expires_at')
-          .eq('user_email', ownerEmail)
-        if (scopedProjectId) legacy = legacy.eq('project_id', scopedProjectId)
-        else legacy = legacy.not('youtube_refresh_token', 'is', null).order('updated_at', { ascending: false }).limit(1)
-        result = await legacy.maybeSingle()
-      }
-
-      if (result.error) throw result.error
-      return result.data
-    }
-
-    if (project_id && project_id !== 'default') {
-      data = await selectAuthRow(project_id)
-    } else {
-      data = await selectAuthRow()
-    }
-
+    const { data, error } = await supabaseAdmin.from('project_auth')
+      .select('project_id,user_email,youtube_refresh_token,updated_at')
+      .eq('project_id', project_id).eq('user_email', ownerEmail).maybeSingle()
+    if (error) throw error
     if (!data?.youtube_refresh_token) {
-      const scopedMsg = project_id && project_id !== 'default'
-        ? 'Nenhum refresh_token encontrado para este projeto. Reconecte o YouTube na aba Settings do projeto.'
-        : 'Nenhum refresh_token encontrado. Reconecte o YouTube no app.'
-      return new Response(
-        JSON.stringify({ error: scopedMsg }),
-        { status: 404, headers: { ...CORS, 'Content-Type': 'application/json' } }
-      )
+      return Response.json({ error: 'Reconecte o canal deste projeto.', needsReconnect: true }, { status: 404, headers: CORS })
     }
 
     // Sempre renova antes do upload/login automático.
@@ -117,7 +89,6 @@ serve(async (req) => {
     const tokens = await tokenRes.json()
 
     if (!tokens.access_token) {
-      console.error('Token refresh failed:', tokens)
       const needsReconnect = tokens.error === 'invalid_grant'
       return new Response(
         JSON.stringify({
@@ -128,9 +99,17 @@ serve(async (req) => {
       )
     }
 
+    const channels = await fetch('https://www.googleapis.com/youtube/v3/channels?part=id&mine=true', {
+      headers: { Authorization: `Bearer ${tokens.access_token}` }, signal: AbortSignal.timeout(10000),
+    })
+    if (!channels.ok) return Response.json({ error: 'Falha ao verificar o canal.' }, { status: 502, headers: CORS })
+    const items = (await channels.json()).items
+    if (items?.length !== 1 || items[0].id !== channel_id) {
+      return Response.json({ error: 'O canal autorizado não corresponde ao projeto.', needsReconnect: true }, { status: 409, headers: CORS })
+    }
     const expiresAt = new Date(Date.now() + (tokens.expires_in || 3600) * 1000).toISOString()
 
-    await supabaseAdmin
+    const saved = await supabaseAdmin
       .from('project_auth')
       .update({
         youtube_access_token: tokens.access_token,
@@ -139,14 +118,15 @@ serve(async (req) => {
       })
       .eq('project_id', data.project_id)
       .eq('user_email', data.user_email)
-
+      .eq('updated_at', data.updated_at)
+      .select('project_id').single()
+    if (saved.error || !saved.data) return Response.json({ error: 'Conexão alterada. Recarregue o projeto.' }, { status: 409, headers: CORS })
     return new Response(
       JSON.stringify({
         access_token: tokens.access_token,
         expires_at: expiresAt,
         project_id: data.project_id,
-        youtube_channel_id: data.youtube_channel_id,
-        youtube_channel_title: data.youtube_channel_title,
+        youtube_channel_id: channel_id,
       }),
       { headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
     )

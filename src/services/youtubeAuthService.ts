@@ -2,7 +2,7 @@
  * youtubeAuthService — wrapper around the Supabase Edge Function `refresh-token`.
  * Centralises the fetch + headers + error handling used by AuthContext.
  */
-import { loadEncryptedString } from './securityService';
+import { scopedChannelToken } from '../lib/publication';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -24,40 +24,11 @@ export interface RefreshResult {
     errorMessage?: string;
 }
 
-/**
- * Chama a edge function refresh-token.
- * Retorna { accessToken, needsReconnect }.
- * Nunca lança exceção — erros de rede viram accessToken: null.
- */
-export const callRefreshToken = async (
-    projectId: string,
-    userEmail: string | null | undefined,
-    clientId?: string,
-): Promise<string | null> => {
-    const result = await callRefreshTokenFull(projectId, userEmail, clientId);
-    return result.accessToken;
-};
-
-/**
- * Token do login (ou do canal) já guardado neste navegador, para provar à
- * Edge Function refresh-token que quem pede a renovação é o dono da conta.
- * Sem ele a função recusa (ver supabase/functions/refresh-token).
- * Carregado aqui — e não via userDataService — para não criar import
- * circular (userDataService importa deste arquivo).
- */
-const loadProofToken = async (): Promise<string | null> => {
-  try {
-    return (await loadEncryptedString(LOGIN_TOKEN_STORAGE_KEY))
-      || (await loadEncryptedString(ACCESS_TOKEN_STORAGE_KEY));
-  } catch {
-    return null;
-  }
-};
-
 export const callRefreshTokenFull = async (
     projectId: string,
     userEmail: string | null | undefined,
-    clientId?: string,
+    clientId: string | undefined,
+    channelId: string,
 ): Promise<RefreshResult> => {
     if (!SUPABASE_URL || !SUPABASE_ANON) {
         return { accessToken: null, needsReconnect: false, errorMessage: 'Supabase não configurado: VITE_SUPABASE_URL ou VITE_SUPABASE_ANON_KEY ausente.' };
@@ -66,30 +37,28 @@ export const callRefreshTokenFull = async (
         return { accessToken: null, needsReconnect: false, errorMessage: 'Usuário sem e-mail. Faça login novamente.' };
     }
     try {
-        const googleToken = await loadProofToken();
+        const { getFreshLoginToken } = await import('./userDataService');
+        const googleToken = await getFreshLoginToken(userEmail);
+        if (!googleToken || !projectId || !channelId) return { accessToken: null, needsReconnect: false };
         const res = await fetch(`${SUPABASE_URL}/functions/v1/refresh-token`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${SUPABASE_ANON}`,
             },
-            body: JSON.stringify({ project_id: projectId, user_email: userEmail, client_id: clientId, google_token: googleToken }),
+            body: JSON.stringify({ project_id: projectId, channel_id: channelId, user_email: userEmail, client_id: clientId, google_token: googleToken }),
+            signal: AbortSignal.timeout(30_000),
         });
 
         const data = await res.json().catch(() => ({}));
 
         if (!res.ok) {
             const needsReconnect = data?.needsReconnect === true;
-            if (needsReconnect) {
-                // Marca no localStorage para a UI mostrar o aviso
-                localStorage.setItem(NEEDS_RECONNECT_KEY, '1');
-            }
             return { accessToken: null, needsReconnect, errorMessage: data?.error || data?.message };
         }
 
-        // Sucesso — limpa flag caso estivesse marcado
-        localStorage.removeItem(NEEDS_RECONNECT_KEY);
-        return { accessToken: data?.access_token ?? null, needsReconnect: false };
+        const accessToken = scopedChannelToken(data, projectId, channelId);
+        return { accessToken, needsReconnect: !accessToken };
     } catch {
         return { accessToken: null, needsReconnect: false, errorMessage: 'Falha de rede ao renovar token do YouTube' };
     }
@@ -107,7 +76,7 @@ export const isAccessTokenValid = async (token: string): Promise<boolean> => {
     try {
         const res = await fetch(
             'https://www.googleapis.com/oauth2/v3/tokeninfo',
-            { headers: { Authorization: `Bearer ${token}` } },
+            { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) },
         );
         return res.ok;
     } catch {

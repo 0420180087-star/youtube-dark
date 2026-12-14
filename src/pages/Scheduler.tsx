@@ -5,22 +5,13 @@ import { STEP_LABELS } from '../services/automationService';
 import { isProjectDataConfigured, listCloudAutopilotLogs } from '../services/projectDataService';
 import { AutomationHealth } from '../components/AutomationHealth';
 import { PageHeader } from '../components/PageHeader';
-import { isUsableImageUrl } from '../services/projectSync';
+import { LocalAgentsPanel } from '../components/LocalAgentsPanel';
+import { AutomationTestPanel } from '../components/AutomationTestPanel';
 import { strings } from '../lib/strings';
-import {
-  dateKey,
-  formatDayMonth,
-  formatMonthDayShort,
-  formatTime,
-  getZonedParts,
-} from '../lib/datetime';
+import { dateKey, formatDayMonth, formatDateTime, formatTime, getZonedParts } from '../lib/datetime';
 
-import { 
-  Calendar as CalendarIcon, Clock, ListOrdered, PlayCircle, Bot, Zap, 
-  CheckCircle, XCircle, Loader2, Timer, ArrowRight, AlertTriangle, 
-  Activity, PauseCircle
-} from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Calendar as CalendarIcon, Clock, Bot, Zap, CheckCircle, XCircle, Loader2, Timer, ArrowRight, AlertTriangle, Activity, PauseCircle } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 
 // --- Sub-Components ---
 
@@ -109,8 +100,8 @@ const StandbyVideos: React.FC = () => {
   const { projects } = useProjects();
   const standbyVideos = projects.flatMap(p => 
     p.videos
-      .filter(v => v.status === ProjectStatus.STANDBY && v.standbyInfo)
-      .map(v => ({ ...v, projectTitle: p.title }))
+      .filter(v => v.status === ProjectStatus.STANDBY)
+      .map(v => ({ ...v, projectId: p.id, projectTitle: p.title }))
   );
 
   if (standbyVideos.length === 0) return null;
@@ -169,9 +160,10 @@ const StandbyVideos: React.FC = () => {
   );
 };
 
-const AutoPilotProjects: React.FC = () => {
+const AutoPilotProjects = ({ history = false }: { history?: boolean }) => {
   const { projects, autoPilotLog, isAutoPilotRunning, triggerAutoPilotNow, releaseAutoPilotLock, getNextAutoRunInfo } = useProjects();
   const [remoteLogs, setRemoteLogs] = useState<AutoPilotLogEntry[]>([]);
+  const [logsLoaded, setLogsLoaded] = useState(false);
   // Feedback por projeto do "Executar Agora" (a execução em si é disparada
   // sem bloquear a tela; aqui só registramos início/erro do disparo).
   const [runFeedback, setRunFeedback] = useState<Record<string, { kind: 'starting' | 'started' | 'error'; message: string; at: string }>>({});
@@ -182,7 +174,7 @@ const AutoPilotProjects: React.FC = () => {
     setRunFeedback(prev => ({ ...prev, [projectId]: { kind: 'starting', message: `Iniciando a geração de ${projectTitle} nesta aba…`, at } }));
     try {
       await triggerAutoPilotNow(projectId);
-      setRunFeedback(prev => ({ ...prev, [projectId]: { kind: 'started', message: `Geração iniciada às ${at} nesta aba. Acompanhe no painel de progresso e na atividade recente abaixo.`, at } }));
+      setRunFeedback(prev => ({ ...prev, [projectId]: { kind: 'started', message: `Geração iniciada às ${at} nesta aba. ${strings.automation.recent}`, at } }));
     } catch (e: any) {
       setRunFeedback(prev => ({ ...prev, [projectId]: { kind: 'error', message: `Não foi possível iniciar: ${String(e?.message || e)}`, at } }));
     }
@@ -197,6 +189,7 @@ const AutoPilotProjects: React.FC = () => {
       // Logs só dos projetos do dono, via Edge Function project-data.
       const { data, error } = await listCloudAutopilotLogs(ids, 50);
 
+      setLogsLoaded(!error && !!data);
       if (error || !data) return;
       setRemoteLogs(data.map((row: any) => {
         const project = projects.find(p => p.id === row.project_id);
@@ -231,7 +224,36 @@ const AutoPilotProjects: React.FC = () => {
     Date.now() - new Date(l.timestamp).getTime() < 90 * 60 * 1000
   );
 
-  if (autoProjects.length === 0) {
+    if (history) return <section className="ds-panel">
+      {!mergedLog.length && <p>{strings.automation.noRuns}</p>}
+      {mergedLog.length > 0 && (
+        <div className="mt-4 space-y-2">
+          <h3 className="text-sm font-bold text-slate-300 uppercase tracking-wider">Atividade recente</h3>
+          <div className="max-h-56 overflow-y-auto custom-scrollbar space-y-1.5 pr-1">
+            {mergedLog.slice(0, 20).map(entry => (
+              <div key={entry.id} className="flex items-start gap-2 text-sm bg-slate-950/50 px-3 py-2.5 rounded-lg border border-slate-800/50">
+                {logIcon(entry.status)}
+                <div className="flex-1 min-w-0">
+                  <span className="text-slate-200 font-medium">{entry.projectTitle}</span>
+                  {entry.videoTitle && <span className="text-slate-400"> — {entry.videoTitle}</span>}
+                  {entry.step && <span className="text-slate-400 text-xs"> · etapa: {STEP_LABELS[entry.step]}</span>}
+                  {entry.runner && <span className="text-slate-400 text-xs"> · via {entry.runner === 'github-actions' ? 'automação em nuvem (GitHub Actions)' : entry.runner === 'local' || entry.runner === 'browser' ? 'esta aba' : entry.runner}</span>}
+                  <p className="text-slate-300 break-words leading-relaxed">{entry.message}</p>
+                  {entry.elapsedMs && (
+                    <span className="text-xs text-slate-400">Duração: {formatElapsed(entry.elapsedMs)}</span>
+                  )}
+                </div>
+                <span className="text-xs text-slate-300 whitespace-nowrap text-right">
+                  {formatDayMonth(entry.timestamp)}
+                  <span className="block">{formatTime(entry.timestamp)}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>;
+    if (autoProjects.length === 0) {
     return (
       <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-3">
         <h2 className="text-sm font-bold text-white flex items-center gap-2">
@@ -249,7 +271,7 @@ const AutoPilotProjects: React.FC = () => {
     );
   }
 
-  const logIcon = (status: AutoPilotLogEntry['status']) => {
+  function logIcon(status: AutoPilotLogEntry['status']) {
     switch(status) {
       case 'success': return <CheckCircle className="w-3.5 h-3.5 text-green-400 flex-shrink-0" />;
       case 'error': return <XCircle className="w-3.5 h-3.5 text-red-400 flex-shrink-0" />;
@@ -347,7 +369,7 @@ const AutoPilotProjects: React.FC = () => {
                   {runFeedback[p.id]?.kind === 'starting'
                     ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
                     : <Zap aria-hidden="true" className="w-4 h-4" />}
-                  {runFeedback[p.id]?.kind === 'starting' ? 'Iniciando…' : 'Executar Agora'}
+                            {runFeedback[p.id]?.kind === 'starting' ? 'Iniciando…' : strings.automation.local}
                 </button>
                 <Link
                   to={`/project/${p.id}`}
@@ -374,258 +396,123 @@ const AutoPilotProjects: React.FC = () => {
         })}
       </div>
 
-      {!headlessRunnerRecentlySeen && (
+      {logsLoaded && !headlessRunnerRecentlySeen && (
         <div className="flex items-start gap-2 text-sm text-yellow-200 bg-yellow-500/5 border border-yellow-500/20 rounded-lg px-3 py-2">
           <AlertTriangle aria-hidden="true" className="w-4 h-4 text-yellow-400 flex-shrink-0 mt-0.5" />
           <span>
-            A automação em nuvem (GitHub Actions) não registrou execução nos últimos 90 min — acima disso ela é considerada provavelmente parada (mesmo critério da Saúde da Automação).
-            "Executar Agora" continua funcionando nesta aba enquanto ela estiver aberta.
-            Para gerar com a página fechada, a automação em nuvem precisa estar configurada no repositório.
+            {strings.automation.noActivity}{' '}
+            <Link className="underline" to="/automation?tab=diagnostics">{strings.automation.check}</Link>
           </span>
         </div>
       )}
 
 
 
-      {/* Activity Log */}
-      {mergedLog.length > 0 && (
-        <div className="mt-4 space-y-2">
-          <h3 className="text-sm font-bold text-slate-300 uppercase tracking-wider">Atividade recente</h3>
-          <div className="max-h-56 overflow-y-auto custom-scrollbar space-y-1.5 pr-1">
-            {mergedLog.slice(0, 20).map(entry => (
-              <div key={entry.id} className="flex items-start gap-2 text-sm bg-slate-950/50 px-3 py-2.5 rounded-lg border border-slate-800/50">
-                {logIcon(entry.status)}
-                <div className="flex-1 min-w-0">
-                  <span className="text-slate-200 font-medium">{entry.projectTitle}</span>
-                  {entry.videoTitle && <span className="text-slate-400"> — {entry.videoTitle}</span>}
-                  {entry.step && <span className="text-slate-400 text-xs"> · etapa: {STEP_LABELS[entry.step]}</span>}
-                  {entry.runner && <span className="text-slate-400 text-xs"> · via {entry.runner === 'github-actions' ? 'automação em nuvem (GitHub Actions)' : entry.runner === 'local' || entry.runner === 'browser' ? 'esta aba' : entry.runner}</span>}
-                  <p className="text-slate-300 break-words leading-relaxed">{entry.message}</p>
-                  {entry.elapsedMs && (
-                    <span className="text-xs text-slate-400">Duração: {formatElapsed(entry.elapsedMs)}</span>
-                  )}
-                </div>
-                <span className="text-xs text-slate-300 whitespace-nowrap text-right">
-                  {formatDayMonth(entry.timestamp)}
-                  <span className="block">{formatTime(entry.timestamp)}</span>
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 };
 
-// --- MAIN PAGE ---
-
-export const Scheduler: React.FC = () => {
-  const { projects } = useProjects();
-  const [, setTick] = useState(0);
-  
-  useEffect(() => {
-    const interval = setInterval(() => setTick(t => t + 1), 30000);
-    return () => clearInterval(interval);
-  }, []);
-  
-  const allVideos = projects.flatMap(p => p.videos.map(v => ({ 
-      ...v, projectTitle: p.title, projectTheme: p.channelTheme 
-  })));
-
-  const scheduledQueue = allVideos
-    .filter(v => v.status === ProjectStatus.SCHEDULED && v.scheduledDate)
-    .sort((a, b) => new Date(a.scheduledDate!).getTime() - new Date(b.scheduledDate!).getTime());
-
-  const days = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
-
-  // Semana atual (segunda a domingo) no fuso de São Paulo. As colunas usam
-  // meio-dia UTC para que a data exibida seja a mesma em qualquer dispositivo.
-  const weekStart = (() => {
-    const today = getZonedParts(new Date());
-    const monday = new Date(Date.UTC(today.year, today.month - 1, today.day, 12));
-    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-    return monday;
-  })();
-  const weekDates = days.map((_, index) => {
-    const date = new Date(weekStart);
-    date.setUTCDate(weekStart.getUTCDate() + index);
-    return date;
-  });
-  const getVideosForDate = (columnDate: Date) =>
-    allVideos
-      .filter(v => {
-        if (v.status !== ProjectStatus.SCHEDULED || !v.scheduledDate) return false;
-        const date = new Date(v.scheduledDate);
-        return !Number.isNaN(date.getTime()) && dateKey(date) === dateKey(columnDate);
-      })
-      .sort((a, b) => new Date(a.scheduledDate!).getTime() - new Date(b.scheduledDate!).getTime());
-  const scheduledOutsideWeek = scheduledQueue.filter(v => {
-    const date = new Date(v.scheduledDate!);
-    return Number.isNaN(date.getTime()) || !weekDates.some(columnDate => dateKey(date) === dateKey(columnDate));
-  }).length;
-
-  return (
-    <div className="h-full flex flex-col space-y-6">
-      {/* HEADER */}
-      <PageHeader
-        icon={CalendarIcon}
-        title={strings.scheduler.title}
-        description={strings.scheduler.description}
-        actions={
-          <ul aria-label="Legenda da grade semanal" className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <li className="flex items-center gap-2 text-sm text-muted-foreground">
-              <div aria-hidden="true" className="h-2 w-2 rounded-full bg-warning shadow-[0_0_8px_rgba(234,179,8,0.5)]"></div>
-              {strings.scheduler.legend}
-            </li>
-          </ul>
-        }
-      />
-
-      {/* HEALTH — sempre o primeiro lugar para diagnosticar a automação */}
-      <AutomationHealth />
-
-      {/* PROGRESS PANEL (only visible during execution) */}
+export function Automation() {
+  const [params, setParams] = useSearchParams();
+  const tabs = ['overview', 'runs', 'agents', 'diagnostics'] as const;
+  const tab = tabs.find(t => t === params.get('tab')) || 'overview';
+  const copy = strings.automation;
+  return <div className="space-y-6">
+    <PageHeader title={strings.pages.automation} icon={Bot} />
+    <nav className="ds-tabs" aria-label={strings.pages.automation}>
+      {tabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => setParams({tab:t})}>{copy[t]}</button>)}
+    </nav>
+    {tab === 'overview' && <>
       <ProgressPanel />
-
-      {/* STANDBY VIDEOS */}
-      <StandbyVideos />
-
-
-      {/* AUTO-PILOT PROJECTS */}
+      <p className="text-sm text-muted-foreground">{copy.browserHint}</p>
       <AutoPilotProjects />
+      <AutomationTestPanel section="github" />
+    </>}
+    {tab === 'runs' && <><StandbyVideos /><AutoPilotProjects history /></>}
+    {tab === 'agents' && <>
+      <details className="ds-panel"><summary className="cursor-pointer">{copy.provider}</summary>
+        <AutomationTestPanel section="agents" />
+      </details>
+      <LocalAgentsPanel />
+    </>}
+    {tab === 'diagnostics' && <><AutomationHealth /><AutomationTestPanel section="diagnostics" /></>}
+  </div>;
+}
 
-      <div className="flex-1 flex flex-col xl:flex-row gap-6 min-h-[400px]">
-        {/* LEFT: WEEKLY CALENDAR GRID */}
-        <div className="flex-1 flex flex-col overflow-hidden">
-          <h3 className="text-sm font-bold text-slate-300 uppercase tracking-wider mb-1 flex items-center gap-2">
-            <CalendarIcon aria-hidden="true" className="w-4 h-4" /> Grade da semana
-          </h3>
-          <p className="text-sm text-slate-400 mb-4">
-            Semana de {formatDayMonth(weekDates[0])} a {formatDayMonth(weekDates[6])} — cada coluna mostra só os vídeos agendados naquela data.
-            {scheduledOutsideWeek > 0 && <> {scheduledOutsideWeek} vídeo(s) agendado(s) fora desta semana aparece(m) na Fila de Upload ao lado.</>}
-          </p>
-          <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
-            {days.map((day, index) => {
-              const columnDate = weekDates[index];
-              const dayVideos = getVideosForDate(columnDate);
-              const isToday = dateKey(columnDate) === dateKey(new Date());
+export function Scheduler() {
+  const { projects } = useProjects();
+  const [params, setParams] = useSearchParams();
+  const [project, setProject] = useState('');
+  const [offset, setOffset] = useState(0);
+  const copy = strings.scheduler;
+  const views = ['week', 'month', 'list', 'ready'] as const;
+  const view = views.find(v => v === params.get('view')) ||
+    (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches ? 'list' : 'week');
+  const ready = view === 'ready';
+  const list = view === 'list' || ready;
+  const entries = projects.filter(p => !project || project === p.id).flatMap(p =>
+    p.videos.filter(v => v.status === (ready ? ProjectStatus.VIDEO_GENERATED : ProjectStatus.SCHEDULED))
+      .map(v => ({
+        title: v.title, project: p.title, channel: p.youtubeChannelData?.title,
+        url: `/project/${p.id}/video/${v.id}/editor?tab=publish`,
+        date: v.scheduledDate && Number.isFinite(Date.parse(v.scheduledDate)) ? new Date(v.scheduledDate) : null,
+      }))).sort((a,b) => (a.date?.getTime() ?? Infinity) - (b.date?.getTime() ?? Infinity));
 
-              return (
-                <div key={day} className={`flex flex-col rounded-xl border ${isToday ? 'bg-slate-900/60 border-orange-500/30' : 'bg-slate-900/30 border-slate-800/60'} overflow-hidden transition-colors hover:bg-slate-900/60`}>
-                  <div className={`p-3 text-center border-b ${isToday ? 'border-orange-500/20 bg-orange-500/5' : 'border-slate-800/60 bg-slate-900/50'}`}>
-                    <span className={`text-sm font-bold uppercase tracking-wider ${isToday ? 'text-orange-300' : 'text-slate-200'}`}>
-                      {day} {formatDayMonth(columnDate)}{isToday ? ' · hoje' : ''}
-                    </span>
-                    <span className="block text-xs text-slate-400 mt-0.5">{dayVideos.length} vídeo(s) nesta data</span>
-                  </div>
-                  <div className="p-2 flex-1 space-y-2 overflow-y-auto custom-scrollbar relative">
-                    {dayVideos.length === 0 && (
-                      <p className="text-xs text-slate-400 text-center py-3">Nada agendado nesta data</p>
-                    )}
-                    {dayVideos.map(video => (
-                      <Link to={`/project/${video.projectId}/video/${video.id}/editor`} key={video.id} aria-label={`Abrir vídeo ${video.title}`} className="block group relative bg-slate-800/80 backdrop-blur p-2.5 rounded-lg border border-slate-700 hover:border-orange-500/50 hover:shadow-lg transition-all hover:-translate-y-0.5">
-                        <span className="flex items-center gap-1.5 mb-1.5 text-xs font-semibold text-slate-200">
-                          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-yellow-500" />
-                          Agendado
-                        </span>
-                        <div className="font-semibold text-slate-100 text-sm leading-tight mb-1 line-clamp-2 break-words">
-                          {video.title}
-                        </div>
-                        <div className="flex items-center text-slate-300 text-xs">
-                          <Clock className="w-2.5 h-2.5 mr-1" />
-                          <span>{formatTime(video.scheduledDate!)}</span>
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* RIGHT: CHRONOLOGICAL QUEUE SIDEBAR */}
-        <div className="w-full xl:w-80 flex-shrink-0 flex flex-col bg-slate-900/30 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="p-4 border-b border-slate-800 bg-slate-900/50 backdrop-blur-sm">
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <ListOrdered className="w-4 h-4 text-orange-400" />
-              Fila de Upload
-            </h3>
-            <p className="text-xs text-slate-300 mt-0.5">Ordenado por próximo upload · {scheduledQueue.length} na fila</p>
-          </div>
-
-          <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
-            {scheduledQueue.length === 0 ? (
-              <div className="flex flex-col items-center justify-center min-h-40 text-slate-400 text-center p-4">
-                <Clock aria-hidden="true" className="w-8 h-8 mb-2 opacity-50" />
-                <p className="text-sm font-medium text-slate-300">Nenhum vídeo na fila.</p>
-                <p className="text-xs mt-1">Quando um vídeo for agendado, ele aparece aqui em ordem de upload.</p>
-                <Link to="/projects" className="text-sm font-medium text-orange-300 hover:underline mt-2 min-h-[44px] inline-flex items-center px-2">Agendar um vídeo</Link>
-              </div>
-            ) : (
-              scheduledQueue.map((video, idx) => {
-                const date = new Date(video.scheduledDate!);
-                const isNext = idx === 0;
-                const visual = video.visualScenes?.find(s => isUsableImageUrl(s.imageUrl))?.imageUrl;
-
-                return (
-                  <Link to={`/project/${video.projectId}/video/${video.id}/editor`} key={video.id} className="block group">
-                    <div className={`relative p-3 rounded-xl border transition-all ${
-                      isNext 
-                        ? 'bg-gradient-to-r from-orange-900/20 to-slate-900 border-orange-500/40 shadow-lg shadow-orange-900/10' 
-                        : 'bg-slate-950 border-slate-800 hover:border-slate-700'
-                    }`}>
-                      <div className="absolute -left-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-slate-900 border border-slate-700 rounded-full flex items-center justify-center text-xs text-slate-300 font-mono shadow z-10">
-                        {idx + 1}
-                      </div>
-
-                      <div className="flex gap-3">
-                        <div className="w-12 h-12 rounded-lg bg-slate-900 flex-shrink-0 overflow-hidden border border-slate-700/50 relative">
-                          {visual ? (
-                            <img src={visual} alt="" loading="lazy" className="w-full h-full object-cover" />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center">
-                              <PlayCircle className="w-5 h-5 text-slate-400" />
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex justify-between items-start">
-                            <span className="text-xs text-orange-300 font-medium truncate max-w-[100px] block">
-                              {video.projectTitle}
-                            </span>
-                            <span className="text-xs text-slate-300 font-mono whitespace-nowrap">
-                              {formatMonthDayShort(date)}
-                            </span>
-                          </div>
-                          <h4 className="text-xs font-bold text-white leading-tight truncate mt-0.5 group-hover:text-orange-300 transition-colors">
-                            {video.title}
-                          </h4>
-                          <div className="flex items-center gap-2 mt-1.5">
-                            <div className="flex items-center text-xs text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
-                              <Clock className="w-2.5 h-2.5 mr-1" />
-                              {formatTime(date)}
-                            </div>
-                            {isNext && (
-                              <span className="text-xs font-bold text-green-300 bg-green-400/10 px-1.5 py-0.5 rounded uppercase tracking-wider">
-                                Próximo
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    {idx < scheduledQueue.length - 1 && (
-                      <div className="h-4 w-0.5 bg-slate-800 ml-8 my-1"></div>
-                    )}
-                  </Link>
-                );
-              })
-            )}
-          </div>
+  // Meio-dia UTC mantém a mesma data civil em Brasília, inclusive na virada do mês.
+  const today = getZonedParts(new Date());
+  const month = view === 'month';
+  const anchor = new Date(Date.UTC(today.year, today.month - 1 + (month ? offset : 0), month ? 1 : today.day + offset*7, 12));
+  const monday = (anchor.getUTCDay() + 6) % 7;
+  const length = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth()+1, 0)).getUTCDate();
+  const days = Array.from({length: month ? 7*Math.ceil((length+monday)/7) : 7}, (_,i) =>
+    new Date(anchor.getTime() + (i-monday)*86400000));
+  const heading = month ? anchor.toLocaleDateString('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}) :
+    `${formatDayMonth(days[0])} – ${formatDayMonth(days[6])} · ${days[6].getUTCFullYear()}`;
+  const changeView = (next: string) => { setParams({ view: next }); setOffset(0); };
+  return <div className="space-y-6">
+    <PageHeader title={copy.title} description={copy.description} icon={CalendarIcon}
+      actions={<select className="ds-field" aria-label={copy.all} value={project} onChange={e => setProject(e.target.value)}>
+        <option value="">{copy.all}</option>
+        {projects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+      </select>} />
+    <nav className="ds-tabs" aria-label={copy.title}>
+      {views.map(v => <button key={v} aria-pressed={view === v} onClick={() => changeView(v)}>{copy[v]}</button>)}
+    </nav>
+    {list ? <section className="divide-y rounded-xl border bg-surface">
+      {entries.map(v => <Link className="flex flex-wrap items-center justify-between gap-3 p-5 hover:bg-secondary" to={v.url} key={v.url}>
+        <div className="min-w-0 break-words"><h2 className="font-semibold">{v.title}</h2>
+          <p className="text-sm text-muted-foreground">{v.project} {v.channel && `· ${v.channel}`}</p></div>
+        <span className="text-sm text-brand">{ready ? strings.editor.later : v.date ? formatDateTime(v.date) : copy.noDate}</span>
+      </Link>)}
+      {!entries.length && <div className="p-6 text-sm text-muted-foreground">
+        <p>{ready ? copy.emptyReady : copy.empty}</p>
+        {!ready && <button className="action-link" onClick={() => changeView('ready')}>{copy.review}</button>}
+      </div>}
+    </section> : <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold capitalize" aria-live="polite">{heading}</h2>
+        <div className="flex gap-1">
+          <button className="ds-button" aria-label={copy.previous} onClick={() => setOffset(offset-1)}>‹</button>
+          <button className="ds-button" onClick={() => setOffset(0)}>{copy.today}</button>
+          <button className="ds-button" aria-label={copy.next} onClick={() => setOffset(offset+1)}>›</button>
         </div>
       </div>
-    </div>
-  );
-};
+      <div className="overflow-x-auto rounded-xl border" tabIndex={0}>
+        <div className="grid min-w-[735px] grid-cols-7 gap-px bg-border">
+          {copy.days.map(day => <b className="bg-surface-raised p-3 text-xs text-muted-foreground" key={day}>{day}</b>)}
+          {days.map(day => <section key={dateKey(day)} className={`bg-surface p-2 ${month ? 'min-h-24' : 'min-h-64'}`}>
+            <time dateTime={dateKey(day)} className={`grid size-8 place-items-center rounded-full text-sm ${
+              dateKey(day) === dateKey(new Date()) ? 'bg-brand text-brand-foreground' :
+              month && day.getUTCMonth() !== anchor.getUTCMonth() ? 'text-muted-foreground' : ''}`}>{day.getUTCDate()}</time>
+            {entries.filter(v => v.date && dateKey(v.date) === dateKey(day)).map(v =>
+              <Link key={v.url} to={v.url} className="mt-2 block break-words rounded-md bg-brand/10 p-2 text-xs hover:bg-brand/20">
+                <b className="text-brand">{formatTime(v.date!)}</b> {v.project}
+                <span className="mt-1 block">{v.title}</span>
+              </Link>)}
+          </section>)}
+        </div>
+      </div>
+      <button className="action-link" onClick={() => changeView('list')}>{copy.outside} ({entries.length})</button>
+    </>}
+  </div>;
+}

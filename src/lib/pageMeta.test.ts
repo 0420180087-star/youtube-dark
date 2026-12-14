@@ -6,6 +6,7 @@ describe('getPageTitle', () => {
   it.each([
     ['/', strings.pages.home],
     ['/projects', strings.pages.projects],
+    ['/automation', strings.pages.automation],
     ['/scheduler', strings.pages.scheduler],
     ['/settings', strings.pages.settings],
     ['/oauth/callback', strings.pages.oauth],

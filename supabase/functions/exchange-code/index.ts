@@ -34,7 +34,10 @@ serve(async (req) => {
     const body = await req.json()
     const { code, redirect_uri, project_id, user_email, google_token } = body
 
-    if (!code || !redirect_uri || !project_id || !user_email) {
+    const panel = body.purpose === 'panel'
+    if (!code || !redirect_uri || (panel
+      ? !/^[\w-]{43,128}$/.test(body.code_verifier || '') || project_id || user_email
+      : !project_id || project_id === 'default' || !user_email)) {
       return new Response(
         JSON.stringify({ error: 'Parâmetros obrigatórios ausentes' }),
         { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } }
@@ -56,8 +59,8 @@ serve(async (req) => {
     // diferente da usada para entrar no painel. O refresh_token continua sendo
     // gravado em nome do dono (user_email), que é como a automação encontra a
     // credencial do projeto; o e-mail da conta do canal não é armazenado.
-    const proofEmail = google_token ? await verifyGoogleToken(String(google_token)) : null
-    if (!proofEmail || proofEmail !== String(user_email).trim().toLowerCase()) {
+    const proofEmail = !panel && google_token ? await verifyGoogleToken(String(google_token)) : null
+    if (!panel && (!proofEmail || proofEmail !== String(user_email).trim().toLowerCase())) {
       return new Response(
         JSON.stringify({
           error: 'Sessão de login do app necessária para conectar o canal. Entre novamente no app e repita a conexão.',
@@ -68,16 +71,14 @@ serve(async (req) => {
     }
 
     // Falha fechada: só a conta dona pode gravar credenciais de canal.
-    const gate = ownerGate(proofEmail)
-    if (!gate.ok) {
+    const gate = panel ? null : ownerGate(proofEmail)
+    if (gate && !gate.ok) {
       return new Response(
         JSON.stringify({ error: gate.error }),
         { status: gate.status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
       )
     }
-    const ownerEmail = gate.owner
-
-    const client_id = Deno.env.get('GOOGLE_CLIENT_ID') || body.client_id
+    const client_id = Deno.env.get('GOOGLE_CLIENT_ID')
     const client_secret = Deno.env.get('YOUTUBE_CLIENT_SECRET') || Deno.env.get('GOOGLE_CLIENT_SECRET')
 
     if (!client_id || !client_secret) {
@@ -96,19 +97,28 @@ serve(async (req) => {
         client_secret,
         redirect_uri,
         grant_type: 'authorization_code',
+        ...(panel ? { code_verifier: body.code_verifier } : {}),
       }),
     })
 
     const tokens = await tokenRes.json()
 
     if (!tokens.access_token) {
-      console.error('Token exchange failed:', tokens)
       return new Response(
         JSON.stringify({ error: tokens.error_description || 'Falha na troca de tokens' }),
         { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } }
       )
     }
 
+    if (panel) {
+      const login = ownerGate(await verifyGoogleToken(tokens.access_token))
+      if (!login.ok || /youtube/i.test(tokens.scope || '')) {
+        return Response.json({ error: 'Conta ou escopos não autorizados.' }, { status: 403, headers: CORS })
+      }
+      return Response.json({ access_token: tokens.access_token }, { headers: { ...CORS, 'Cache-Control': 'no-store' } })
+    }
+    if (!gate?.ok) return new Response(null, { status: 403, headers: CORS })
+    const ownerEmail = gate.owner
     const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2')
     const supabaseAdmin = createClient(
       Deno.env.get('SUPABASE_URL')!,
@@ -117,14 +127,8 @@ serve(async (req) => {
 
     const expiresAt = new Date(Date.now() + (tokens.expires_in || 3600) * 1000).toISOString()
 
-    const existing = await supabaseAdmin
-      .from('project_auth')
-      .select('youtube_refresh_token')
-      .eq('project_id', project_id)
-      .eq('user_email', ownerEmail)
-      .maybeSingle()
-
-    const refreshTokenToStore = tokens.refresh_token || existing.data?.youtube_refresh_token
+    // Uma troca de canal nunca herda a autorização anterior.
+    const refreshTokenToStore = tokens.refresh_token
     if (!refreshTokenToStore) {
       return new Response(
         JSON.stringify({ error: 'Google não retornou refresh_token. Remova o acesso do app na conta Google e conecte novamente com consentimento offline.' }),
@@ -138,7 +142,7 @@ serve(async (req) => {
         headers: { Authorization: `Bearer ${tokens.access_token}` },
       })
       const chData = await chRes.json()
-      const ch = chData.items?.[0]
+      const ch = chRes.ok && chData.items?.length === 1 ? chData.items[0] : null
       if (ch?.id) {
         channel = {
           id: ch.id,
@@ -151,6 +155,7 @@ serve(async (req) => {
       console.warn('Could not fetch YouTube channel metadata:', e)
     }
 
+    if (!channel?.id) return Response.json({ error: 'Não foi possível identificar o canal. A conexão anterior foi mantida.' }, { status: 400, headers: CORS })
     const authPayload = {
       project_id,
       user_email: ownerEmail,
@@ -170,7 +175,7 @@ serve(async (req) => {
     if (upsertResult.error) {
       const msg = upsertResult.error.message || ''
       if (msg.includes('youtube_channel_id') || msg.includes('youtube_channel_title') || msg.includes('oauth_client_id')) {
-        await supabaseAdmin.from('project_auth').upsert({
+        const legacy = await supabaseAdmin.from('project_auth').upsert({
           project_id,
           user_email: ownerEmail,
           youtube_access_token: tokens.access_token,
@@ -178,13 +183,14 @@ serve(async (req) => {
           token_expires_at: expiresAt,
           updated_at: new Date().toISOString(),
         }, { onConflict: 'project_id,user_email' })
+        if (legacy.error) throw legacy.error
       } else {
         throw upsertResult.error
       }
     }
 
     return new Response(
-      JSON.stringify({ access_token: tokens.access_token, expires_at: expiresAt, channel }),
+      JSON.stringify({ expires_at: expiresAt, channel }),
       { headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
     )
 
