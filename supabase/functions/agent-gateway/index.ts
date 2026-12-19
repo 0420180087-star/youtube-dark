@@ -131,14 +131,16 @@ serve(async (req) => {
             ? data.agent_priority
             : ['opencode', 'hermes'],
           hermes_model: data?.hermes_model || null,
+          hermes_skill: data?.hermes_skill || data?.hermes_model_catalog?.default_skill || null,
+          hermes_skills: Array.isArray(data?.hermes_model_catalog?.skills) ? data.hermes_model_catalog.skills : [],
           has_hermes_key: !!data?.hermes_api_key,
           has_opencode_key: !!data?.opencode_api_key,
           github_repo: data?.github_repo || null,
         }, 200, CORS)
       }
 
-      // Lista de modelos que o Hermes oferece nesta máquina. Só o worker
-      // alcança a API local, então ele publica e o painel consome.
+      // Lista de modelos/skills que o Hermes oferece nesta maquina. So o worker
+      // alcanca a API local, entao ele publica e o painel consome.
       if (action === 'agent_report_models') {
         const raw = Array.isArray(body.sources) ? body.sources : []
         const clean = raw
@@ -153,17 +155,31 @@ serve(async (req) => {
               : [],
           }))
           .filter((s: { provider: string; models: string[] }) => s.provider && s.models.length)
+        const skills = Array.isArray(body.skills)
+          ? body.skills.map((s: unknown) => String(s || '').trim().slice(0, 120)).filter(Boolean).slice(0, 200)
+          : []
+        const { data: existing } = await admin
+          .from('user_settings')
+          .select('hermes_model_catalog')
+          .eq('user_email', userEmail)
+          .maybeSingle()
+        const prev = (existing?.hermes_model_catalog && typeof existing.hermes_model_catalog === 'object')
+          ? existing.hermes_model_catalog
+          : {}
+        const nextCatalog: Record<string, unknown> = {
+          ...prev,
+          sources: clean,
+          updated_at: new Date().toISOString(),
+          reported_by: agentId,
+        }
+        if (Array.isArray(body.skills)) nextCatalog.skills = skills
         const { error } = await admin.from('user_settings').upsert({
           user_email: userEmail,
-          hermes_model_catalog: {
-            sources: clean,
-            updated_at: new Date().toISOString(),
-            reported_by: agentId,
-          },
+          hermes_model_catalog: nextCatalog,
           updated_at: new Date().toISOString(),
         }, { onConflict: 'user_email' })
         if (error) return json({ error: error.message }, 500, CORS)
-        return json({ ok: true, providers: clean.length, models: clean.reduce((n: number, s: { models: string[] }) => n + s.models.length, 0) }, 200, CORS)
+        return json({ ok: true, providers: clean.length, models: clean.reduce((n: number, s: { models: string[] }) => n + s.models.length, 0), skills: Array.isArray(nextCatalog.skills) ? (nextCatalog.skills as string[]).length : 0 }, 200, CORS)
       }
 
       if (action === 'agent_claim') {
