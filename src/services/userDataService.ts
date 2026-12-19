@@ -178,6 +178,8 @@ export interface CloudSettings {
   agent_priority?: AgentKind[];
   /** Modelo padrao do Hermes ("provider|modelo") salvo no painel. */
   hermes_model?: string | null;
+  /** Skill padrao do Hermes (ex.: video-blender). */
+  hermes_skill?: string | null;
   /** Quando o worker publicou a lista de modelos do Hermes. */
   hermes_models_updated_at?: string | null;
 }
@@ -194,6 +196,8 @@ export interface HermesModelCatalog {
   sources: HermesModelSource[];
   updated_at: string | null;
   default_model: string | null;
+  skills?: string[];
+  default_skill?: string | null;
 }
 
 export const getUserSettings = () => callUserData<CloudSettings>('get_settings');
@@ -258,6 +262,12 @@ export const getHermesModels = () =>
 export const saveHermesModel = (hermesModel: string | null) =>
   callUserData<{ ok: true; hermes_model: string | null }>('save_hermes_model', {
     hermes_model: hermesModel,
+  });
+
+/** Skill padrão do Hermes (ex.: "video-blender"). */
+export const saveHermesSkill = (hermesSkill: string | null) =>
+  callUserData<{ ok: true; hermes_skill: string | null }>('save_hermes_skill', {
+    hermes_skill: hermesSkill,
   });
 
 /** Dispara o workflow agora (botão do painel), sem esperar o cron. */
