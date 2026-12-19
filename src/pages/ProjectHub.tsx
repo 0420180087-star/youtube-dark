@@ -100,9 +100,11 @@ export const ProjectHub: React.FC = () => {
   const [editVideoProvider, setEditVideoProvider] = useState<GenerationProvider>(videoProviderChoice(project));
   const [editAudioProvider, setEditAudioProvider] = useState<GenerationProvider>(project?.generationPriority?.audio ?? 'auto');
   const [editAudioStyle, setEditAudioStyle] = useState<AudioStyleId>(project?.audioStyle ?? 'project');
-  // Modelo do Hermes para este projeto ("provider|modelo"). Vazio = padrão do painel.
+  // Modelo/skill do Hermes para este projeto. Vazio = padrão do painel.
   const [editHermesModel, setEditHermesModel] = useState<string>(project?.hermesModel ?? '');
+  const [editHermesSkill, setEditHermesSkill] = useState<string>(project?.hermesSkill ?? '');
   const [hermesModelSources, setHermesModelSources] = useState<HermesModelSource[]>([]);
+  const [hermesSkills, setHermesSkills] = useState<string[]>([]);
   
   // Schedule Edit State
   const [editFreq, setEditFreq] = useState(project?.scheduleSettings?.frequencyDays || 1);
@@ -141,6 +143,7 @@ export const ProjectHub: React.FC = () => {
     setEditAudioProvider(project.generationPriority?.audio ?? 'auto');
     setEditAudioStyle(project.audioStyle ?? 'project');
     setEditHermesModel(project.hermesModel ?? '');
+    setEditHermesSkill(project.hermesSkill ?? '');
     setEditFreq(project.scheduleSettings?.frequencyDays || 1);
     setEditTimeStart(project.scheduleSettings?.timeWindowStart || '13:00');
     setEditTimeEnd(project.scheduleSettings?.timeWindowEnd || '15:00');
@@ -152,7 +155,11 @@ export const ProjectHub: React.FC = () => {
   useEffect(() => {
     let alive = true;
     getHermesModels()
-      .then((r) => { if (alive) setHermesModelSources(r.sources || []); })
+      .then((r) => {
+        if (!alive) return;
+        setHermesModelSources(r.sources || []);
+        setHermesSkills(Array.isArray(r.skills) ? r.skills : []);
+      })
       .catch(() => { /* sem sessao — o seletor fica so com o padrao */ });
     return () => { alive = false; };
   }, []);
@@ -181,6 +188,7 @@ export const ProjectHub: React.FC = () => {
       editAudioProvider !== (project.generationPriority?.audio ?? 'auto') ||
       editAudioStyle !== (project.audioStyle ?? 'project') ||
       editHermesModel !== (project.hermesModel ?? '') ||
+      editHermesSkill !== (project.hermesSkill ?? '') ||
       editFreq !== (project.scheduleSettings?.frequencyDays || 1) ||
       editTimeStart !== (project.scheduleSettings?.timeWindowStart || '13:00') ||
       editTimeEnd !== (project.scheduleSettings?.timeWindowEnd || '15:00') ||
@@ -411,6 +419,7 @@ export const ProjectHub: React.FC = () => {
             },
             audioStyle: editAudioStyle,
             hermesModel: editHermesModel || null,
+            hermesSkill: editHermesSkill || null,
             scheduleSettings: nextScheduleSettings
         };
         updateProject(project.id, updates);
@@ -1413,7 +1422,7 @@ export const ProjectHub: React.FC = () => {
                                     Precisa do worker rodando no seu PC. Sem agente online, o vídeo usa o padrão na hora — nada fica parado.
                                 </p>
 
-                                {/* Modelo do Hermes especifico deste projeto */}
+                                {/* Modelo/skill do Hermes especificos deste projeto */}
                                 <div className="space-y-2 rounded-lg border border-slate-800/60 bg-slate-900/40 p-3">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <label htmlFor="hub-settings-hermes-modelo" className="text-sm text-slate-300">Modelo do Hermes neste projeto</label>
@@ -1443,10 +1452,27 @@ export const ProjectHub: React.FC = () => {
                                             </optgroup>
                                         ))}
                                     </select>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                        <label htmlFor="hub-settings-hermes-skill" className="text-sm text-slate-300">Skill do Hermes neste projeto</label>
+                                        <span className="text-xs text-slate-500">
+                                            {hermesSkills.length ? hermesSkills.length + ' skills disponíveis' : 'padrão: video-blender'}
+                                        </span>
+                                    </div>
+                                    <select
+                                        id="hub-settings-hermes-skill"
+                                        value={editHermesSkill}
+                                        onChange={(e) => setEditHermesSkill(e.target.value)}
+                                        className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-200 focus:outline-none focus:border-orange-500"
+                                    >
+                                        <option value="">Padrão do painel / worker (video-blender)</option>
+                                        {hermesSkills.map((skill) => (
+                                            <option key={skill} value={skill}>{skill}</option>
+                                        ))}
+                                    </select>
                                     <p className="text-xs text-slate-400 leading-relaxed">
                                         Só vale quando alguma etapa estiver em <span className="text-slate-300">Hermes</span>.
-                                        O worker chama o Hermes com <span className="font-mono">-m modelo --provider provedor</span>;
-                                        se ele falhar, cai para o próximo agente da prioridade.
+                                        O worker chama o Hermes com <span className="font-mono">-m modelo --provider provedor -s skill</span> e passa a skill no payload; se falhar, cai para o próximo agente da prioridade.
                                     </p>
                                 </div>
                 </section>}
