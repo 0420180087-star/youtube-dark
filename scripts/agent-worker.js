@@ -44,6 +44,8 @@ const WORKDIR = path.resolve(process.env.DSK_WORKDIR || '.agent-jobs');
 const RENDER_CMD = (process.env.DSK_RENDER_CMD || '').trim();
 const ONCE = process.env.DSK_ONCE === '1';
 
+const DEFAULT_HERMES_SKILL = (process.env.HERMES_SKILL || 'video-blender').trim() || 'video-blender';
+
 // Prompt curto: o agente le agent-task.md na propria pasta do job.
 const AGENT_PROMPT =
   'Leia o arquivo agent-task.md nesta pasta e execute exatamente a tarefa descrita. ' +
@@ -111,11 +113,13 @@ function parseModelSpec(spec) {
 
 const AGENT_COMMANDS = {
   opencode: (bin) => '"' + bin + '" run --auto "' + AGENT_PROMPT + '"',
-  hermes: (bin, modelSpec) => {
+  hermes: (bin, modelSpec, skillSpec) => {
     const { provider, model } = parseModelSpec(modelSpec);
+    const skill = String(skillSpec || DEFAULT_HERMES_SKILL).trim();
     let flags = '';
     if (model) flags += ' -m "' + model.replace(/"/g, '') + '"';
     if (provider) flags += ' --provider "' + provider.replace(/"/g, '') + '"';
+    if (skill) flags += ' -s "' + skill.replace(/"/g, '') + '"';
     return '"' + bin + '" -z "' + AGENT_PROMPT + '" --yolo' + flags;
   },
 };
@@ -134,6 +138,8 @@ const HERMES = {
   key: KEYS.hermes,
   /** Modelo padrao ("provedor|modelo") salvo no painel. */
   model: (process.env.HERMES_MODEL || '').trim(),
+  /** Skill padrao do Hermes (ex.: video-blender). */
+  skill: DEFAULT_HERMES_SKILL,
 };
 
 /**
@@ -142,7 +148,7 @@ const HERMES = {
  * modelSpec vale so para o Hermes e vem do projeto (hermes_model).
  * preferredOrder vem da escolha do projeto ("quem gera a midia" por etapa).
  */
-function buildAgentChain(modelSpec, preferredOrder) {
+function buildAgentChain(modelSpec, preferredOrder, skillSpec) {
   if (RENDER_CMD) return [{ kind: 'custom', label: 'comando personalizado', command: RENDER_CMD }];
   const base = (preferredOrder && preferredOrder.length ? preferredOrder : PRIORITY) || ['opencode', 'hermes'];
   const order = base.filter((k) => k === 'opencode' || k === 'hermes');
@@ -154,8 +160,11 @@ function buildAgentChain(modelSpec, preferredOrder) {
     const bin = AGENT_BINS[kind];
     if (bin && AGENT_COMMANDS[kind]) {
       const spec = kind === 'hermes' ? (modelSpec || HERMES.model) : '';
-      const label = kind === 'hermes' && spec ? 'Hermes (' + parseModelSpec(spec).model + ')' : AGENT_LABEL[kind];
-      chain.push({ kind, label, command: AGENT_COMMANDS[kind](bin, spec) });
+      const skill = kind === 'hermes' ? (skillSpec || HERMES.skill || DEFAULT_HERMES_SKILL) : '';
+      const label = kind === 'hermes'
+        ? 'Hermes (' + (parseModelSpec(spec).model || 'modelo padrao') + ', skill ' + (skill || DEFAULT_HERMES_SKILL) + ')'
+        : AGENT_LABEL[kind];
+      chain.push({ kind, label, command: AGENT_COMMANDS[kind](bin, spec, skill), modelSpec: spec, skill });
     }
   }
   return chain;
@@ -309,6 +318,7 @@ function buildTaskMarkdown(job, outFile, spec) {
   );
   if (video.specific_context) lines.push('Contexto especifico do video: ' + oneLine(video.specific_context));
   if (project.hermes_model) lines.push('Modelo do Hermes: ' + String(project.hermes_model));
+  if (project.hermes_skill) lines.push('Skill do Hermes: ' + String(project.hermes_skill));
 
   lines.push(
     '',
@@ -348,19 +358,24 @@ function buildTaskMarkdown(job, outFile, spec) {
       '',
     );
   }
-  if ((job.stage === 'full' || job.stage === 'render' || !job.stage) && HAS_VIDEO_SKILL) {
+  if (job.stage === 'full' || job.stage === 'render' || !job.stage) {
+    const skill = String((project && project.hermes_skill) || HERMES.skill || DEFAULT_HERMES_SKILL).trim() || DEFAULT_HERMES_SKILL;
+    const skillDir = path.join(USER_HOME, '.config', 'opencode', 'skills', skill);
+    const hasSkill = fs.existsSync(path.join(skillDir, 'SKILL.md')) || fs.existsSync(path.join(SKILL_DIR, 'SKILL.md'));
+    const effectiveSkillDir = fs.existsSync(path.join(skillDir, 'SKILL.md')) ? skillDir : SKILL_DIR;
     lines.push(
-      '## Video (skill video-blender)',
+      '## Video (skill Hermes)',
       '',
-      'Voce tem a skill instalada em: ' + SKILL_DIR,
+      'Skill selecionada: ' + skill + (hasSkill ? '' : ' (SKILL.md local nao encontrado; siga o fluxo da skill se ela estiver instalada no Hermes)'),
       'Leia o SKILL.md dela e siga o fluxo: build -> render -> audio -> montagem.',
+      'Pasta local da skill (se existir): ' + effectiveSkillDir,
       '',
       'Ferramentas desta maquina:',
       '    Blender: ' + (BLENDER_BIN || '(nao encontrado)'),
       '    ffmpeg/ffprobe: ' + (FFMPEG_DIR || '(nao encontrado)'),
       '    Python: ' + (PYTHON_BIN || '(nao encontrado)'),
       '',
-      'Escolha a categoria da skill que combine com o tema (2d, 3d, anim-cidade, real-posto).',
+      'Escolha a categoria/preset da skill que combine com o tema.',
       'Narracao em pt-BR: PowerShell + System.Speech com a voz "Microsoft Maria Desktop";',
       'gere um WAV por trecho e una ao video com o ffmpeg.',
       'Salve o MP4 final em ' + outFile + '.',
@@ -509,14 +524,18 @@ async function processJob(job) {
       .then((r) => { if (r && r.canceled) canceled = true; });
     if (canceled) throw Object.assign(new Error('Job cancelado pelo dono'), { canceled: true });
 
-    // Modelo do Hermes definido no projeto (so vale para o agente Hermes).
+    // Modelo/skill do Hermes definidos no projeto (so valem para o agente Hermes).
     const modelSpec = String(
-      (job.payload && job.payload.project && job.payload.project.hermes_model) || ''
+      (job.payload && job.payload.project && job.payload.project.hermes_model) || HERMES.model || ''
+    ).trim();
+    const skillSpec = String(
+      (job.payload && job.payload.project && job.payload.project.hermes_skill) || HERMES.skill || DEFAULT_HERMES_SKILL
     ).trim();
     // Quem o projeto pediu para esta etapa (se pediu) vem na frente.
     const projectOrder = projectProviderOrder(job);
-    const chain = buildAgentChain(modelSpec, projectOrder);
+    const chain = buildAgentChain(modelSpec, projectOrder, skillSpec);
     if (modelSpec) log('Modelo do Hermes para este job:', modelSpec);
+    log('Skill do Hermes para este job:', skillSpec || DEFAULT_HERMES_SKILL);
     if (projectOrder) log('Projeto pediu este agente primeiro:', projectOrder[0]);
     if (chain.length) {
       const failures = [];
@@ -619,17 +638,22 @@ async function loadAgentConfig() {
     if (cfg && cfg.hermes_api_key) { KEYS.hermes = String(cfg.hermes_api_key); HERMES.key = KEYS.hermes; }
     if (cfg && cfg.opencode_api_key) KEYS.opencode = String(cfg.opencode_api_key);
     if (cfg && cfg.hermes_model) HERMES.model = String(cfg.hermes_model);
+    if (cfg && cfg.hermes_skill) HERMES.skill = String(cfg.hermes_skill).trim() || HERMES.skill;
+    if (cfg && Array.isArray(cfg.hermes_skills) && cfg.hermes_skills.length && !cfg.hermes_skill && !HERMES.skill) {
+      HERMES.skill = String(cfg.hermes_skills[0]).trim() || DEFAULT_HERMES_SKILL;
+    }
     if (cfg && Array.isArray(cfg.agent_priority) && cfg.agent_priority.length) {
       const order = cfg.agent_priority.filter((k) => k === 'opencode' || k === 'hermes');
       if (order.length) PRIORITY = order;
     }
 
-    const sig = JSON.stringify([HERMES.url, KEYS.hermes, KEYS.opencode, PRIORITY, HERMES.model]);
+    const sig = JSON.stringify([HERMES.url, KEYS.hermes, KEYS.opencode, PRIORITY, HERMES.model, HERMES.skill]);
     if (sig !== CONFIG_SIG) {
       CONFIG_SIG = sig;
       log('Chaves do painel: Hermes=' + (KEYS.hermes ? 'sim' : 'nao') + ' OpenCode=' + (KEYS.opencode ? 'sim' : 'nao'));
       log('Ordem de prioridade:', chainLabels(buildAgentChain()));
       if (HERMES.model) log('Modelo padrao do Hermes:', HERMES.model);
+      if (HERMES.skill) log('Skill padrao do Hermes:', HERMES.skill);
     }
 
     // /health so quando a URL/chave do Hermes muda (evita ping a cada job).
@@ -651,31 +675,55 @@ async function loadAgentConfig() {
   }
 }
 
+function listHermesSkills() {
+  const roots = [
+    path.join(process.env.HERMES_HOME || path.join(process.env.LOCALAPPDATA || '', 'hermes'), 'skills', 'media'),
+    path.join(USER_HOME, '.config', 'opencode', 'skills'),
+  ];
+  const found = new Set();
+  for (const root of roots) {
+    try {
+      if (!fs.existsSync(root)) continue;
+      for (const name of fs.readdirSync(root)) {
+        const dir = path.join(root, name);
+        try {
+          if (fs.statSync(dir).isDirectory() && fs.existsSync(path.join(dir, 'SKILL.md'))) {
+            found.add(name);
+          }
+        } catch { /* ignora entrada */ }
+      }
+    } catch { /* ignora raiz */ }
+  }
+  // Garante a skill padrão mesmo se a pasta não estiver no caminho esperado.
+  found.add(DEFAULT_HERMES_SKILL);
+  return Array.from(found).sort((a, b) => a.localeCompare(b));
+}
+
 /**
- * Publica no painel os modelos que o Hermes oferece NESTA maquina, lendo o
- * cache do seletor de modelos do Hermes (provider_models_cache.json).
+ * Publica no painel os modelos e skills que o Hermes oferece NESTA maquina.
  * A API do Hermes roda no PC, entao o Supabase nao consegue listar sozinho.
  */
 async function reportHermesModels() {
   try {
     const home = process.env.HERMES_HOME || path.join(process.env.LOCALAPPDATA || '', 'hermes');
     const file = path.join(home, 'provider_models_cache.json');
-    if (!fs.existsSync(file)) {
+    let sources = [];
+    if (fs.existsSync(file)) {
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      for (const provider of Object.keys(raw || {})) {
+        const models = Array.isArray(raw[provider] && raw[provider].models) ? raw[provider].models : [];
+        if (!models.length) continue;
+        sources.push({ provider: String(provider), models: models.slice(0, 500) });
+      }
+    } else {
       log('Catalogo de modelos do Hermes nao encontrado em', file);
-      return;
     }
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const sources = [];
-    for (const provider of Object.keys(raw || {})) {
-      const models = Array.isArray(raw[provider] && raw[provider].models) ? raw[provider].models : [];
-      if (!models.length) continue;
-      sources.push({ provider: String(provider), models: models.slice(0, 500) });
-    }
-    if (!sources.length) return;
-    const res = await api('agent_report_models', { sources });
-    log('Modelos do Hermes publicados:', (res && res.models) || 0, 'em', (res && res.providers) || sources.length, 'provedores');
+    const skills = listHermesSkills();
+    if (!sources.length && !skills.length) return;
+    const res = await api('agent_report_models', { sources, skills });
+    log('Hermes publicado:', (res && res.models) || 0, 'modelos,', (res && res.skills) || skills.length, 'skills');
   } catch (err) {
-    log('Falha ao publicar modelos do Hermes:', err.message);
+    log('Falha ao publicar modelos/skills do Hermes:', err.message);
   }
 }
 

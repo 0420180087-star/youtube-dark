@@ -87,6 +87,18 @@ function getPersistState(projectId, data) {
   return state;
 }
 
+const DEFAULT_AGENT_PUBLISH_VISIBILITY = (process.env.AGENT_PUBLISH_VISIBILITY || 'private').trim().toLowerCase();
+
+function resolvePublishVisibility(meta, payload) {
+  const forced = (process.env.AGENT_PUBLISH_FORCE_PRIVATE || '').trim() === '1'
+    || payload?.test === true
+    || payload?.force_private === true
+    || payload?.instructions?.force_private === true;
+  if (forced) return 'private';
+  const requested = String(meta?.visibility || DEFAULT_AGENT_PUBLISH_VISIBILITY || 'private').toLowerCase();
+  return ['public', 'private', 'unlisted'].includes(requested) ? requested : 'private';
+}
+
 function fallbackMetadata(video, projectData) {
   const script = video.script || {};
   return {
@@ -94,7 +106,7 @@ function fallbackMetadata(video, projectData) {
     youtubeDescription: script.description || projectData.description || '',
     tags: Array.isArray(script.coreThemes) ? script.coreThemes.slice(0, 15) : [],
     categoryId: '22',
-    visibility: 'public',
+    visibility: DEFAULT_AGENT_PUBLISH_VISIBILITY || 'private',
   };
 }
 
@@ -270,9 +282,10 @@ async function publishOne(job) {
     if (thumbnailBase64) log('Thumbnail pronta para aplicar (' + (thumbnailBase64.length / 1024).toFixed(0) + ' KB base64).');
 
     const accessToken = await refreshAccessToken(YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, refreshToken);
-    const metadata = video.videoMetadata
+    const metadataBase = video.videoMetadata
       || job.payload?.video?.video_metadata
       || fallbackMetadata(video, data);
+    const metadata = { ...metadataBase, visibility: resolvePublishVisibility(metadataBase, job.payload) };
     const uploaded = await uploadVideoFile(accessToken, localVideo, metadata, data.youtubeChannelData?.id);
     if (thumbnailBase64) {
       await uploadThumbnail(accessToken, uploaded.videoId, thumbnailBase64);

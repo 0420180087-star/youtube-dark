@@ -1686,9 +1686,9 @@ Return JSON:
 }`;
 
   const metadata = await geminiWithRetry(() => geminiGenerateJSON(prompt));
-  const rawVisibility = String(metadata.visibility || 'public').toLowerCase();
+  const rawVisibility = String(metadata.visibility || process.env.YOUTUBE_DEFAULT_VISIBILITY || 'public').toLowerCase();
   metadata.visibility = ['public', 'private', 'unlisted'].includes(rawVisibility) ? rawVisibility : 'public';
-  log('✅', `Metadata: "${metadata.title}"`);
+  log('✅', `Metadata: "${metadata.title}" (visibilidade: ${metadata.visibility})`);
   return metadata;
 }
 
@@ -2082,6 +2082,7 @@ function buildAgentVideoPayload(data, video, script, metadata, format) {
       visual_source_mix: data.visualSourceMix || null,
       generation_priority: data.generationPriority || null,
       hermes_model: data.hermesModel || null,
+      hermes_skill: data.hermesSkill || null,
       audio_style: data.audioStyle || null,
       resolved_audio: audio,
       auto_generate_shorts: data.autoGenerateShorts ?? null,
@@ -2293,6 +2294,7 @@ function buildAgentThumbnailPayload(data, videoId, videoTitle, script) {
       format: data.defaultFormat || null,
       generation_priority: data.generationPriority || null,
       hermes_model: data.hermesModel || null,
+      hermes_skill: data.hermesSkill || null,
     },
     video: {
       id: videoId,

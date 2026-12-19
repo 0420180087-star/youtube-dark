@@ -49,13 +49,20 @@ export async function verifyUploadChannel(accessToken, channelId) {
   }
 }
 
+function resolvePrivacyStatus(metadata) {
+  const forcePrivate = (process.env.AGENT_PUBLISH_FORCE_PRIVATE || process.env.FORCE_PRIVATE_PUBLISH || '').trim() === '1'
+    || metadata?.forcePrivate === true;
+  if (forcePrivate) return 'private';
+  const requested = String(metadata?.visibility || process.env.YOUTUBE_DEFAULT_VISIBILITY || 'public').toLowerCase();
+  return ['public', 'private', 'unlisted'].includes(requested) ? requested : 'public';
+}
+
 export async function uploadVideoFile(accessToken, videoPath, metadata, channelId) {
   await verifyUploadChannel(accessToken, channelId);
   const fileSize = fs.statSync(videoPath).size;
-  console.log(`  📤 Iniciando upload — ${(fileSize / 1024 / 1024).toFixed(1)}MB`);
+  console.log(`  📤 Iniciando upload - ${(fileSize / 1024 / 1024).toFixed(1)}MB`);
 
-  const rawVisibility = String(metadata.visibility || 'public').toLowerCase();
-  const privacyStatus = ['public', 'private', 'unlisted'].includes(rawVisibility) ? rawVisibility : 'public';
+  const privacyStatus = resolvePrivacyStatus(metadata);
 
   // Etapa 1: inicia o upload resumável
   const initRes = await fetch(
