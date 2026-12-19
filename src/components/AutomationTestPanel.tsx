@@ -10,7 +10,7 @@ import { strings } from '../lib/strings';
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, AlertTriangle, ArrowDown, ArrowUp, Bot, CheckCircle2, Github, Loader2, Play, RefreshCw, Shield, Terminal, Trash2, XCircle, Zap } from 'lucide-react';
-import { getUserSettings, saveGithubDispatch, dispatchAutomationNow, saveHermesKey, clearHermesKey, saveOpencodeKey, clearOpencodeKey, saveAgentPriority, getHermesModels, saveHermesModel, type AgentKind, type HermesModelSource } from '../services/userDataService';
+import { getUserSettings, saveGithubDispatch, dispatchAutomationNow, saveHermesKey, clearHermesKey, saveOpencodeKey, clearOpencodeKey, saveAgentPriority, getHermesModels, saveHermesModel, saveHermesSkill, type AgentKind, type HermesModelSource } from '../services/userDataService';
 import { isProjectDataConfigured, getCloudHeartbeat, getCloudAutomationStatus } from '../services/projectDataService';
 import { formatDateTime } from '../lib/datetime';
 
@@ -166,6 +166,10 @@ export function AutomationTestPanel({ section }: { section: 'diagnostics' | 'age
   const [hermesCatalogAt, setHermesCatalogAt] = useState<string | null>(null);
   const [hermesModelSaving, setHermesModelSaving] = useState(false);
   const [hermesModelMsg, setHermesModelMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [hermesSkill, setHermesSkill] = useState<string>('');
+  const [hermesSkills, setHermesSkills] = useState<string[]>([]);
+  const [hermesSkillSaving, setHermesSkillSaving] = useState(false);
+  const [hermesSkillMsg, setHermesSkillMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // Só UX: confirmações em dois passos e origem do endereço do Hermes.
   const [confirmClear, setConfirmClear] = useState<'hermes' | 'opencode' | null>(null);
   const [confirmDispatch, setConfirmDispatch] = useState(false);
@@ -218,6 +222,8 @@ export function AutomationTestPanel({ section }: { section: 'diagnostics' | 'age
       setHermesCatalog(r.sources || []);
       setHermesCatalogAt(r.updated_at || null);
       setHermesModel(r.default_model || '');
+      setHermesSkills(Array.isArray(r.skills) ? r.skills : []);
+      setHermesSkill(r.default_skill || '');
     } catch {
       /* sem sessão — a lista aparece depois que o worker publicar */
     }
@@ -389,6 +395,25 @@ export function AutomationTestPanel({ section }: { section: 'diagnostics' | 'age
       setHermesModelMsg({ ok: false, text: String(e?.message || e) });
     } finally {
       setHermesModelSaving(false);
+    }
+  };
+
+  const handleSaveHermesSkill = async (value: string) => {
+    setHermesSkillSaving(true);
+    setHermesSkillMsg(null);
+    try {
+      const r = await saveHermesSkill(value || null);
+      setHermesSkill(r.hermes_skill || '');
+      setHermesSkillMsg({
+        ok: true,
+        text: r.hermes_skill
+          ? 'Skill padrão salva: ' + r.hermes_skill + '. Projetos sem skill própria usam essa.'
+          : 'Skill padrão removida — o worker usa video-blender por padrão.',
+      });
+    } catch (e: any) {
+      setHermesSkillMsg({ ok: false, text: String(e?.message || e) });
+    } finally {
+      setHermesSkillSaving(false);
     }
   };
 
@@ -687,8 +712,51 @@ export function AutomationTestPanel({ section }: { section: 'diagnostics' | 'age
 
             <p className="text-xs text-slate-400 leading-relaxed">
               Cada projeto pode escolher um modelo próprio (aba de configurações do projeto). Sem escolha no projeto,
-              vale este padrão. O agente chama o Hermes com <span className="font-mono">-m modelo --provider provedor</span>.
+              vale este padrão. O agente chama o Hermes com <span className="font-mono">-m modelo --provider provedor -s skill</span>.
             </p>
+
+            <div className="pt-3 border-t border-slate-800/70 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="automation-hermes-skill" className="text-xs font-medium text-slate-300">Skill padrão do Hermes</label>
+                <span className="text-xs text-slate-400">
+                  {hermesSkills.length ? hermesSkills.length + ' skills publicadas pelo worker' : 'lista ainda não publicada — use video-blender'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2">
+                <select
+                  id="automation-hermes-skill"
+                  value={hermesSkill}
+                  onChange={(e) => setHermesSkill(e.target.value)}
+                  className="min-h-[44px] px-3 py-2 border border-slate-700 rounded-lg bg-slate-950 text-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                >
+                  <option value="">Padrão do worker (video-blender)</option>
+                  {hermesSkills.map((skill) => (
+                    <option key={skill} value={skill}>{skill}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => handleSaveHermesSkill(hermesSkill)}
+                  disabled={hermesSkillSaving}
+                  className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700 font-medium disabled:opacity-50 flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                >
+                  {hermesSkillSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />} Salvar skill
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void loadHermesCatalog()}
+                  aria-label="Recarregar a lista de skills publicada pelo agente"
+                  title="Recarregar a lista de skills"
+                  className="min-h-[44px] px-3 py-2 bg-slate-900 hover:bg-slate-800 text-slate-200 text-sm rounded-lg border border-slate-700 flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                >
+                  <RefreshCw aria-hidden="true" className="w-4 h-4" /> Recarregar lista
+                </button>
+              </div>
+              {feedback(hermesSkillMsg)}
+              <p className="text-xs text-slate-400 leading-relaxed">
+                A skill define o fluxo de geração (ex.: <span className="font-mono">video-blender</span>). O worker passa a skill para o Hermes com <span className="font-mono">-s</span> e também registra no payload do job.
+              </p>
+            </div>
           </div>
 
           <details className="mt-3 rounded-lg border border-slate-800">
