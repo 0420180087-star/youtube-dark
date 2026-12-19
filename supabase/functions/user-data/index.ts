@@ -335,6 +335,29 @@ serve(async (req) => {
       return json({ ok: true, hermes_model: value || null }, 200, CORS)
     }
 
+    if (action === 'save_hermes_skill') {
+      const value = hermes_skill == null ? '' : String(hermes_skill).trim()
+      if (value && !/^[A-Za-z0-9_.:@/#+~-]{1,120}$/.test(value)) {
+        return json({ error: 'Skill inválida — use apenas letras, números, hífen, ponto ou underscore.' }, 400, CORS)
+      }
+      const { data: existing } = await admin
+        .from('user_settings')
+        .select('hermes_model_catalog')
+        .eq('user_email', email)
+        .maybeSingle()
+      const catalog = (existing?.hermes_model_catalog && typeof existing.hermes_model_catalog === 'object')
+        ? existing.hermes_model_catalog
+        : {}
+      const nextCatalog = { ...catalog, default_skill: value || null }
+      const { error } = await admin.from('user_settings').upsert({
+        user_email: email,
+        hermes_model_catalog: nextCatalog,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_email' })
+      if (error) return json({ error: error.message }, 500, CORS)
+      return json({ ok: true, hermes_skill: value || null }, 200, CORS)
+    }
+
     // Dispara o workflow agora, sem esperar o cron. Usado pelo botão
     // "Disparar execução agora" do painel.
     if (action === 'dispatch_now') {
