@@ -235,6 +235,11 @@ export interface Project {
    * So vale quando alguma etapa estiver em Hermes.
    */
   hermesModel?: string | null;
+  /**
+   * Skill do Hermes para este projeto (ex.: "video-blender"). Ausente = usa o
+   * padrao do painel. So vale quando alguma etapa estiver em Hermes.
+   */
+  hermesSkill?: string | null;
   /** Preset de voz/trilha. Ausente ou 'project' = usa defaultVoice/defaultTone. */
   audioStyle?: AudioStyleId;
 
